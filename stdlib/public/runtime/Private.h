@@ -35,6 +35,13 @@
 #endif
 
 namespace swift {
+
+/// Demangles a symbol to text, as `Demangle::demangleSymbolAsString` does, and
+/// with the demangler that is generated from the grammar of the mangling if the
+/// runtime is built with it.
+std::string demangleSymbolForRuntime(llvm::StringRef name,
+                                     const Demangle::DemangleOptions &options);
+
 class ParsedTypeIdentity;
 
 class TypeReferenceOwnership {

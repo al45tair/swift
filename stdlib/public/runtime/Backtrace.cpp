@@ -61,6 +61,7 @@ SWIFT_RUNTIME_EXPORT uint64_t _swift_concurrency_task_registry_addr = 0;
 #endif
 
 #include "BacktracePrivate.h"
+#include "Private.h"
 
 #define DEBUG_BACKTRACING 0
 
@@ -1095,7 +1096,7 @@ _swift_backtrace_demangle(const char *mangledName,
   if (Demangle::isSwiftSymbol(name)) {
     // This is a Swift mangling
     auto options = DemangleOptions::SimplifiedUIDemangleOptions();
-    auto result = Demangle::demangleSymbolAsString(name, options);
+    auto result = swift::demangleSymbolForRuntime(name, options);
     size_t bufferSize = 0;
 
     if (outputBufferSize) {

@@ -18,6 +18,7 @@
 #include "swift/Runtime/Portability.h"
 #include "swift/Strings.h"
 
+#include <memory>
 #include <vector>
 #include <inttypes.h>
 
@@ -977,6 +978,185 @@ swift::_buildDemanglingForGenericType(const TypeContextDescriptor *description,
   return _buildDemanglingForContext(description, demangledGenerics, Dem);
 }
 
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+// The demangler that is generated from the grammar of the mangling, which is
+// written in Swift, in `GeneratedDemanglerEntryPoint.swift`.  It writes the
+// text of the symbol into the output buffer as `snprintf` does: it returns how
+// long the text is, which can be more than the capacity, and then what is
+// written is as much of the start as fits, up to the last whole character.
+// With no output buffer it only measures the text.  It returns -1 if it can't
+// make text of the name.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedDemangleSymbol(const char *name, size_t length,
+                                       char *output, size_t capacity,
+                                       uint32_t flags, const char *hiding,
+                                       size_t hidingLength, size_t *written);
+
+// The bits of the flags that it takes.
+enum : uint32_t {
+  GeneratedSimplified = 1 << 0,
+  GeneratedSugar = 1 << 1,
+  GeneratedHideStdlibModule = 1 << 2,
+  GeneratedHideObjCModule = 1 << 3,
+  GeneratedHideDebuggerModule = 1 << 4,
+  GeneratedHideLocalNameContexts = 1 << 5,
+  GeneratedHideClosureSignature = 1 << 6,
+};
+
+/// The flags to give `_swift_generatedDemangleSymbol` to ask for what `options` ask for, if it can
+/// do that: every option that it doesn't have has to be as it is by default, or as it is in the
+/// simplified options, which it has as one.
+static bool generatedDemanglerFlags(const Demangle::DemangleOptions &options,
+                                    uint32_t &flags) {
+  using Options = Demangle::DemangleOptions;
+  auto sameOtherwise = [&](const Options &other) {
+    return options.QualifyEntities == other.QualifyEntities &&
+           options.DisplayExtensionContexts == other.DisplayExtensionContexts &&
+           options.DisplayUnmangledSuffix == other.DisplayUnmangledSuffix &&
+           options.DisplayModuleNames == other.DisplayModuleNames &&
+           options.DisplayGenericSpecializations ==
+               other.DisplayGenericSpecializations &&
+           options.DisplayProtocolConformances ==
+               other.DisplayProtocolConformances &&
+           options.DisplayWhereClauses == other.DisplayWhereClauses &&
+           options.DisplayEntityTypes == other.DisplayEntityTypes &&
+           options.ShortenPartialApply == other.ShortenPartialApply &&
+           options.ShortenThunk == other.ShortenThunk &&
+           options.ShortenValueWitness == other.ShortenValueWitness &&
+           options.ShortenArchetype == other.ShortenArchetype &&
+           options.ShowPrivateDiscriminators ==
+               other.ShowPrivateDiscriminators &&
+           options.ShowFunctionArgumentTypes ==
+               other.ShowFunctionArgumentTypes &&
+           options.PrintForTypeName == other.PrintForTypeName &&
+           options.ShowAsyncResumePartial == other.ShowAsyncResumePartial;
+  };
+  auto sameModules = [&](const Options &other) {
+    return options.DisplayStdlibModule == other.DisplayStdlibModule &&
+           options.DisplayObjCModule == other.DisplayObjCModule &&
+           options.DisplayDebuggerGeneratedModule ==
+               other.DisplayDebuggerGeneratedModule &&
+           options.DisplayLocalNameContexts == other.DisplayLocalNameContexts &&
+           options.ShowClosureSignature == other.ShowClosureSignature &&
+           options.HidingCurrentModule.empty();
+  };
+
+  // Its simplified options write sugar, as the compiler's do
+  if (options.SynthesizeSugarOnTypes &&
+      sameOtherwise(Options::SimplifiedUIDemangleOptions()) &&
+      sameModules(Options::SimplifiedUIDemangleOptions())) {
+    flags = GeneratedSimplified;
+    return true;
+  }
+  if (!sameOtherwise(Options()))
+    return false;
+  flags = 0;
+  if (options.SynthesizeSugarOnTypes)
+    flags |= GeneratedSugar;
+  if (!options.DisplayStdlibModule)
+    flags |= GeneratedHideStdlibModule;
+  if (!options.DisplayObjCModule)
+    flags |= GeneratedHideObjCModule;
+  if (!options.DisplayDebuggerGeneratedModule)
+    flags |= GeneratedHideDebuggerModule;
+  if (!options.DisplayLocalNameContexts)
+    flags |= GeneratedHideLocalNameContexts;
+  if (!options.ShowClosureSignature)
+    flags |= GeneratedHideClosureSignature;
+  return true;
+}
+#endif
+
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+/// Demangles `name` with the demangler that is generated from the grammar, into `buffer`, which
+/// has room for `capacity` bytes, and says how long the text is, which can be more than that,
+/// in which case `written` says how much of it is in the buffer.  It says -1 if that demangler
+/// can't make text of the name, and -3 if it doesn't have the options, so that it isn't the one
+/// to use.
+static intptr_t generatedDemangleInto(llvm::StringRef name,
+                                      const Demangle::DemangleOptions &options,
+                                      char *buffer, size_t capacity,
+                                      size_t *written) {
+  uint32_t flags = 0;
+  if (!generatedDemanglerFlags(options, flags))
+    return -3;
+  return _swift_generatedDemangleSymbol(name.data(), name.size(), buffer,
+                                        capacity, flags,
+                                        options.HidingCurrentModule.data(),
+                                        options.HidingCurrentModule.size(),
+                                        written);
+}
+#endif
+
+namespace {
+/// The text of a demangled symbol, which `demangleSymbolForRuntime` describes the making of.
+/// It is in a buffer on the stack, or one that is made for it if it is too big for that, so
+/// that nothing needs to be copied before it is used, unless the other demangler made it.
+class DemangledText {
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  char stackBuffer[2048];
+  std::unique_ptr<char[]> heapBuffer;
+#endif
+  std::string string;
+  const char *text = nullptr;
+  size_t size = 0;
+
+public:
+  DemangledText(llvm::StringRef name, const Demangle::DemangleOptions &options) {
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+    size_t written = 0;
+    intptr_t length = generatedDemangleInto(name, options, stackBuffer,
+                                            sizeof(stackBuffer), &written);
+    if (length > static_cast<intptr_t>(sizeof(stackBuffer))) {
+      // It says how long the text is, so there is room for all of it this time
+      heapBuffer.reset(new char[length]);
+      intptr_t again = generatedDemangleInto(name, options, heapBuffer.get(),
+                                             length, &written);
+      if (again == length) {
+        text = heapBuffer.get();
+        size = length;
+        return;
+      }
+      length = -1;
+    } else if (length >= 0) {
+      text = stackBuffer;
+      size = length;
+      return;
+    }
+    if (length != -3) {
+#ifndef SWIFT_STDLIB_GENERATED_DEMANGLER_FALLBACK
+      string = name.str();
+      text = string.data();
+      size = string.size();
+      return;
+#endif
+    }
+#endif
+    string = Demangle::demangleSymbolAsString(name, options);
+    text = string.data();
+    size = string.size();
+  }
+
+  DemangledText(const DemangledText &) = delete;
+  DemangledText &operator=(const DemangledText &) = delete;
+
+  const char *data() const { return text; }
+  size_t length() const { return size; }
+};
+} // namespace
+
+/// Demangles a symbol to text, as `Demangle::demangleSymbolAsString` does
+/// with the options.  The demangler that is generated from the grammar is used
+/// for the name if the runtime is built with it, and it has the options.  The
+/// other demangler is used if it fails, unless the runtime is built without
+/// that, and then a name that it can't make text of is returned as it is, as
+/// the other one returns it.
+std::string swift::demangleSymbolForRuntime(
+    llvm::StringRef name, const Demangle::DemangleOptions &options) {
+  DemangledText text(name, options);
+  return std::string(text.data(), text.length());
+}
+
 // NB: This function is not used directly in the Swift codebase, but is
 // exported for Xcode support and is used by the sanitizers. Please coordinate
 // before changing.
@@ -1020,22 +1200,42 @@ char *swift_demangle(const char *mangledName,
   // Demangle the name.
   auto options = Demangle::DemangleOptions();
   options.DisplayDebuggerGeneratedModule = false;
-  auto result =
-      Demangle::demangleSymbolAsString(mangledName,
-                                       mangledNameLength,
-                                       options);
+  llvm::StringRef name(mangledName, mangledNameLength);
+
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  // The generated demangler can write into the provided buffer, and truncate the text
+  // if it doesn't fit, and say how long all of it is
+  if (outputBuffer != nullptr && *outputBufferSize != 0) {
+    size_t written = 0;
+    intptr_t length = generatedDemangleInto(name, options, outputBuffer,
+                                            *outputBufferSize - 1, &written);
+    if (length >= 0) {
+      outputBuffer[written] = '\0';
+      // Indicate a failure if the result did not fit and was truncated
+      // by setting the required outputBufferSize.
+      if (*outputBufferSize < static_cast<size_t>(length) + 1)
+        *outputBufferSize = length + 1;
+      return outputBuffer;
+    }
+  }
+#endif
+
+  DemangledText result(name, options);
 
   // If the output buffer is not provided, malloc memory ourselves.
   if (outputBuffer == nullptr || *outputBufferSize == 0) {
-#if defined(_WIN32)
-    return _strdup(result.c_str());
-#else
-    return strdup(result.c_str());
-#endif
+    char *copy = static_cast<char *>(::malloc(result.length() + 1));
+    if (copy) {
+      ::memcpy(copy, result.data(), result.length());
+      copy[result.length()] = '\0';
+    }
+    return copy;
   }
 
-  // Copy into the provided buffer.
-  _swift_strlcpy(outputBuffer, result.c_str(), *outputBufferSize);
+  // Copy into the provided buffer, truncated if it doesn't fit.
+  size_t toCopy = std::min(*outputBufferSize - 1, result.length());
+  ::memcpy(outputBuffer, result.data(), toCopy);
+  outputBuffer[toCopy] = '\0';
 
   // Indicate a failure if the result did not fit and was truncated
   // by setting the required outputBufferSize.
@@ -1078,7 +1278,19 @@ namespace swift {
         // Determine demangling/formatting options:
         auto options = DemangleOptions();
 
-        auto result = Demangle::demangleSymbolAsString(name, options);
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+        // The generated demangler can write into the provided buffer, and cut
+        // the text, between characters, if it doesn't fit
+        size_t written = 0;
+        intptr_t length = generatedDemangleInto(name, options, outputBuffer,
+                                                *outputBufferSize, &written);
+        if (length >= 0) {
+          *outputBufferSize = written;
+          return length;
+        }
+#endif
+
+        DemangledText result(name, options);
         size_t toCopy = std::min(*outputBufferSize, result.length());
 
         // Are we accidentally cutting of an UTF8 codepoint in the middle?
@@ -1120,7 +1332,7 @@ namespace swift {
       if (Demangle::isSwiftSymbol(name)) {
         // Determine demangling/formatting options:
         auto options = DemangleOptions();
-        auto result = Demangle::demangleSymbolAsString(name, options);
+        DemangledText result(name, options);
 
         // we allocate the buffer for the result; truncation cannot happen in this case.
         auto totalLength = result.length();

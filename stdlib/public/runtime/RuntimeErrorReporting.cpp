@@ -35,6 +35,7 @@
 #include <stdarg.h>
 
 #include "ImageInspection.h"
+#include "Private.h"
 #include "swift/Demangling/Demangle.h"
 #include "swift/Runtime/Atomic.h"
 #if defined(_WIN32)
@@ -149,8 +150,8 @@ static bool getSymbolNameAddr(llvm::StringRef libraryName,
 
   // Otherwise, try to demangle with swift. If swift fails to demangle, it will
   // just pass through the original output.
-  symbolName = demangleSymbolAsString(
-      syminfo.getSymbolName(), strlen(syminfo.getSymbolName()),
+  symbolName = swift::demangleSymbolForRuntime(
+      llvm::StringRef(syminfo.getSymbolName(), strlen(syminfo.getSymbolName())),
       Demangle::DemangleOptions::SimplifiedUIDemangleOptions());
   return true;
 }
