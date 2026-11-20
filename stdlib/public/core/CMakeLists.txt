@@ -535,6 +535,8 @@ if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
       # The demangler stops on a name that it can't read with a throw, which isn't what a handler
       # for errors, or a debugger, should be told about
       -Xfrontend -disable-will-throw
+      # The builtin types, which are the metadata of the types that the runtime has
+      -Xfrontend -enable-builtin-module
       -Xllvm -inline-threshold=2500
     INSTALL_IN_COMPONENT never_install)
   foreach(sdk ${SWIFT_SDKS})

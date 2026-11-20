@@ -2837,34 +2837,6 @@ intptr_t _swift_rt_getProtocolFromRef(uintptr_t target, bool indirect,
   return 0;
 }
 
-/// Finds the descriptor of the protocol of the standard library that has the
-/// name `name`, as `Hashable`, which the C++ lookup finds from its short mangling.
-SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getStandardProtocol(const char *name, size_t length,
-                                       uintptr_t *result) {
-#if SWIFT_STDLIB_SHORT_MANGLING_LOOKUPS
-  StringRef protocolName(name, length);
-#define STANDARD_PROTOCOL_Protocol(MANGLING, TYPENAME)                        \
-  if (stringRefEqualsCString(protocolName, #TYPENAME)) {                      \
-    *result = reinterpret_cast<uintptr_t>(                                    \
-        &DESCRIPTOR_MANGLING(MANGLING,                                        \
-                             DESCRIPTOR_MANGLING_SUFFIX(Protocol)));          \
-    return 0;                                                                 \
-  }
-#define STANDARD_PROTOCOL_Structure(MANGLING, TYPENAME)
-#define STANDARD_PROTOCOL_Enum(MANGLING, TYPENAME)
-#define STANDARD_PROTOCOL_Class(MANGLING, TYPENAME)
-#define STANDARD_TYPE(KIND, MANGLING, TYPENAME)                               \
-  STANDARD_PROTOCOL_##KIND(MANGLING, TYPENAME)
-#define STANDARD_TYPE_CONCURRENCY(KIND, MANGLING, TYPENAME)
-#if !SWIFT_OBJC_INTEROP
-# define OBJC_INTEROP_STANDARD_TYPE(KIND, MANGLING, TYPENAME)
-#endif
-#include "swift/Demangling/StandardTypesMangling.def"
-#endif
-  return -1;
-}
-
 /// Makes the metadata of the existential type of the protocols `protocols`,
 /// which are ProtocolDescriptorRefs, and of the class `superclass`, if it is not 0,
 /// as `createProtocolCompositionType` does.
@@ -2922,22 +2894,6 @@ intptr_t _swift_rt_getFunction(const uintptr_t *params, size_t count,
           reinterpret_cast<const Metadata *>(resultType)),
       flags, ExtendedFunctionTypeFlags(), FunctionMetadataDifferentiabilityKind(),
       DecodedMetadataBuilder::BuiltType(), DecodedMetadataBuilder::BuiltType());
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
-    return -1;
-  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
-  return 0;
-}
-
-/// Makes the metadata of the builtin type that has the mangled name `mangling`, as
-/// `createBuiltinType` does, or says -1.
-SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getBuiltin(const char *mangling, size_t length,
-                              uintptr_t *result) {
-  StackAllocatedDemangler<512> demangler;
-  DecodedMetadataBuilder builder(
-      demangler, [](unsigned, unsigned) { return nullptr; },
-      [](const Metadata *, unsigned) { return nullptr; });
-  auto type = builder.createBuiltinType(StringRef(), StringRef(mangling, length));
   if (type.isError() || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
@@ -3041,10 +2997,20 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
 #if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
     // Try the generated demangler first, which makes the metadata from what it
     // reads, and says if it can't, which is for most of what there is.
-    if (auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP()) {
+    //
+    // The Swift code asks for the metadata of some types, such as the existential type of a
+    // protocol, which are found by their mangled names, and so by this function.  Those are
+    // looked up by the C++ lookup, so that this doesn't ask itself.
+    static thread_local bool generatedLookupIsRunning = false;
+    auto mode = generatedLookupIsRunning
+                    ? 0
+                    : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
+    if (mode) {
       uintptr_t generated = 0;
+      generatedLookupIsRunning = true;
       bool found = _swift_generatedGetTypeByMangledName(
                        typeName.data(), typeName.size(), &generated) == 0;
+      generatedLookupIsRunning = false;
       if (mode >= 3)
         countGeneratedLookup(found);
       if (found) {

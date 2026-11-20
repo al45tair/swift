@@ -17,6 +17,8 @@
 // from `swift_getTypeByMangledName`, and does what it did before for a name
 // that this can't do.
 
+import Builtin
+
 /// A pointer to the metadata of a type.  Nothing here reads what it points to: it is
 /// passed to the runtime, which made it, and given back as the result.
 @unsafe
@@ -84,11 +86,6 @@ private func getProtocolFromRef(
   _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<ProtocolPointer?>
 ) -> Int
 
-@_silgen_name("_swift_rt_getStandardProtocol")
-private func getStandardProtocol(
-  _ name: UnsafePointer<UInt8>, _ length: Int, _ result: UnsafeMutablePointer<ProtocolPointer?>
-) -> Int
-
 @_silgen_name("_swift_rt_getProtocolComposition")
 private func getProtocolComposition(
   _ protocols: UnsafePointer<ProtocolPointer>?, _ count: Int, _ superclass: MetadataPointer?,
@@ -99,11 +96,6 @@ private func getProtocolComposition(
 private func getFunction(
   _ parameters: UnsafePointer<MetadataPointer>?, _ count: Int, _ result: MetadataPointer,
   _ options: UInt32, _ resultPointer: UnsafeMutablePointer<MetadataPointer?>
-) -> Int
-
-@_silgen_name("_swift_rt_getBuiltin")
-private func getBuiltin(
-  _ mangling: UnsafePointer<UInt8>, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
 ) -> Int
 
 @_silgen_name("_swift_rt_getMetatype")
@@ -244,54 +236,50 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return existentialMetatype(instance)
   }
 
-  /// A builtin type, which the runtime finds by its mangled name
-  private func builtin(mangledAs name: StaticString) -> BuiltValue? {
-    var result: MetadataPointer? = nil
-    guard unsafe getBuiltin(name.utf8Start, name.utf8CodeUnitCount, &result) == 0, let result
-    else { return nil }
-    return BuiltValue(result)
+  /// The metadata of a builtin type, which is the metatype of it.  The module has no name for
+  /// `Builtin.UnknownObject`, and the compiler can't make the metadata of `Builtin.DefaultActorStorage` or
+  /// `Builtin.NonDefaultDistributedActorStorage`, so the C++ lookup makes those.
+  private func builtin(_ metatype: Any.Type) -> BuiltValue? {
+    return BuiltValue(MetadataPointer(of: metatype))
   }
 
   mutating func builtin(_ kind: _Demangler.BuiltinKind) -> BuiltValue? {
     switch kind {
-      case .bridgeObject: return builtin(mangledAs: "Bb")
-      case .unsafeValueBuffer: return builtin(mangledAs: "BB")
-      case .rawUnsafeContinuation: return builtin(mangledAs: "Bc")
-      case .defaultActorStorage: return builtin(mangledAs: "BD")
-      case .executor: return builtin(mangledAs: "Be")
-      case .nonDefaultDistributedActorStorage: return builtin(mangledAs: "Bd")
-      case .job: return builtin(mangledAs: "Bj")
-      case .unknownObject: return builtin(mangledAs: "BO")
-      case .nativeObject: return builtin(mangledAs: "Bo")
-      case .rawPointer: return builtin(mangledAs: "Bp")
-      case .word: return builtin(mangledAs: "Bw")
+      case .bridgeObject: return builtin(Builtin.BridgeObject.self)
+      case .unsafeValueBuffer: return builtin(Builtin.UnsafeValueBuffer.self)
+      case .rawUnsafeContinuation: return builtin(Builtin.RawUnsafeContinuation.self)
+      case .executor: return builtin(Builtin.Executor.self)
+      case .job: return builtin(Builtin.Job.self)
+      case .nativeObject: return builtin(Builtin.NativeObject.self)
+      case .rawPointer: return builtin(Builtin.RawPointer.self)
+      case .word: return builtin(Builtin.Word.self)
       default: return nil
     }
   }
 
   mutating func builtinInteger(bits: Int) -> BuiltValue? {
     switch bits {
-      case 1: return builtin(mangledAs: "Bi1_")
-      case 7: return builtin(mangledAs: "Bi7_")
-      case 8: return builtin(mangledAs: "Bi8_")
-      case 16: return builtin(mangledAs: "Bi16_")
-      case 32: return builtin(mangledAs: "Bi32_")
-      case 63: return builtin(mangledAs: "Bi63_")
-      case 64: return builtin(mangledAs: "Bi64_")
-      case 128: return builtin(mangledAs: "Bi128_")
-      case 256: return builtin(mangledAs: "Bi256_")
-      case 512: return builtin(mangledAs: "Bi512_")
+      case 1: return builtin(Builtin.Int1.self)
+      case 7: return builtin(Builtin.Int7.self)
+      case 8: return builtin(Builtin.Int8.self)
+      case 16: return builtin(Builtin.Int16.self)
+      case 32: return builtin(Builtin.Int32.self)
+      case 63: return builtin(Builtin.Int63.self)
+      case 64: return builtin(Builtin.Int64.self)
+      case 128: return builtin(Builtin.Int128.self)
+      case 256: return builtin(Builtin.Int256.self)
+      case 512: return builtin(Builtin.Int512.self)
       default: return nil
     }
   }
 
   mutating func builtinFloat(bits: Int) -> BuiltValue? {
     switch bits {
-      case 16: return builtin(mangledAs: "Bf16_")
-      case 32: return builtin(mangledAs: "Bf32_")
-      case 64: return builtin(mangledAs: "Bf64_")
-      case 80: return builtin(mangledAs: "Bf80_")
-      case 128: return builtin(mangledAs: "Bf128_")
+      case 16: return builtin(Builtin.FPIEEE16.self)
+      case 32: return builtin(Builtin.FPIEEE32.self)
+      case 64: return builtin(Builtin.FPIEEE64.self)
+      case 80: return builtin(Builtin.FPIEEE80.self)
+      case 128: return builtin(Builtin.FPIEEE128.self)
       default: return nil
     }
   }
@@ -383,38 +371,51 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .string: return BuiltValue(MetadataPointer(of: String.self))
       case .substring: return BuiltValue(MetadataPointer(of: Substring.self))
       case .character: return BuiltValue(MetadataPointer(of: Character.self))
-      case .binaryFloatingPoint: return standardProtocol("BinaryFloatingPoint")
-      case .encodable: return standardProtocol("Encodable")
-      case .decodable: return standardProtocol("Decodable")
-      case .floatingPoint: return standardProtocol("FloatingPoint")
-      case .randomNumberGenerator: return standardProtocol("RandomNumberGenerator")
-      case .hashable: return standardProtocol("Hashable")
-      case .numeric: return standardProtocol("Numeric")
-      case .bidirectionalCollection: return standardProtocol("BidirectionalCollection")
-      case .randomAccessCollection: return standardProtocol("RandomAccessCollection")
-      case .comparable: return standardProtocol("Comparable")
-      case .collection: return standardProtocol("Collection")
-      case .mutableCollection: return standardProtocol("MutableCollection")
-      case .rangeReplaceableCollection: return standardProtocol("RangeReplaceableCollection")
-      case .equatable: return standardProtocol("Equatable")
-      case .sequence: return standardProtocol("Sequence")
-      case .iteratorProtocol: return standardProtocol("IteratorProtocol")
-      case .unsignedInteger: return standardProtocol("UnsignedInteger")
-      case .rangeExpression: return standardProtocol("RangeExpression")
-      case .strideable: return standardProtocol("Strideable")
-      case .rawRepresentable: return standardProtocol("RawRepresentable")
-      case .stringProtocol: return standardProtocol("StringProtocol")
-      case .signedInteger: return standardProtocol("SignedInteger")
-      case .binaryInteger: return standardProtocol("BinaryInteger")
+      case .binaryFloatingPoint: return standardProtocol((any BinaryFloatingPoint).self)
+      case .encodable: return standardProtocol((any Encodable).self)
+      case .decodable: return standardProtocol((any Decodable).self)
+      case .floatingPoint: return standardProtocol((any FloatingPoint).self)
+      case .randomNumberGenerator: return standardProtocol((any RandomNumberGenerator).self)
+      case .hashable: return standardProtocol((any Hashable).self)
+      case .numeric: return standardProtocol((any Numeric).self)
+      case .bidirectionalCollection: return standardProtocol((any BidirectionalCollection).self)
+      case .randomAccessCollection: return standardProtocol((any RandomAccessCollection).self)
+      case .comparable: return standardProtocol((any Comparable).self)
+      case .collection: return standardProtocol((any Collection).self)
+      case .mutableCollection: return standardProtocol((any MutableCollection).self)
+      case .rangeReplaceableCollection: return standardProtocol((any RangeReplaceableCollection).self)
+      case .equatable: return standardProtocol((any Equatable).self)
+      case .sequence: return standardProtocol((any Sequence).self)
+      case .iteratorProtocol: return standardProtocol((any IteratorProtocol).self)
+      case .unsignedInteger: return standardProtocol((any UnsignedInteger).self)
+      case .rangeExpression: return standardProtocol((any RangeExpression).self)
+      case .strideable: return standardProtocol((any Strideable).self)
+      case .rawRepresentable: return standardProtocol((any RawRepresentable).self)
+      case .stringProtocol: return standardProtocol((any StringProtocol).self)
+      case .signedInteger: return standardProtocol((any SignedInteger).self)
+      case .binaryInteger: return standardProtocol((any BinaryInteger).self)
       default: return nil
     }
   }
 
-  private func standardProtocol(_ name: StaticString) -> BuiltValue? {
-    var result: ProtocolPointer? = nil
-    guard unsafe getStandardProtocol(name.utf8Start, name.utf8CodeUnitCount, &result) == 0, let result
+  /// The protocol of an existential type of one protocol, such as `any Hashable`, which is what the
+  /// metadata of it has after its flags: the layout of existential metadata is part of the ABI
+  private func standardProtocol(_ existential: Any.Type) -> BuiltValue? {
+    let metadata = unsafe unsafeBitCast(existential, to: UnsafeRawPointer.self)
+    // The kind of an existential type, then its flags and the number of its protocols, which
+    // are followed by a superclass, if the flags say, and the protocols
+    let existentialKind: UInt = 0x303
+    let hasSuperclass: UInt32 = 0x4000_0000
+    guard unsafe metadata.load(as: UInt.self) == existentialKind,
+      unsafe metadata.load(fromByteOffset: 8, as: UInt32.self) & hasSuperclass == 0,
+      unsafe metadata.load(fromByteOffset: 12, as: UInt32.self) == 1
     else { return nil }
-    return BuiltValue(result)
+    let reference = unsafe metadata.load(fromByteOffset: 16, as: UInt.self)
+    // The low bit says that it is an Objective-C protocol, which these are not
+    guard reference != 0, reference & 1 == 0,
+      let descriptor = unsafe UnsafeRawPointer(bitPattern: reference)
+    else { return nil }
+    return BuiltValue(unsafe ProtocolPointer(descriptor))
   }
 }
 
