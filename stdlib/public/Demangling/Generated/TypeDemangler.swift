@@ -8409,7 +8409,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try pop_special_function_type() else { restore(saved); return false }
     _ = o1
     guard consume("Sg") else { restore(saved); return false }
-    let made = try need(context.builder.optional(try valueOf(o1)))
+    let combined1Start = itemsCount
+    try appendItem(o1)
+    var combined1 = _Demangler.Entry.absent
+    combined1.listStart = combined1Start
+    combined1.listCount = itemsCount - combined1Start
+    let made = try need(context.builder.boundGeneric(base: try need(context.builder.knownType(.optional)), arguments: try gatherValues(combined1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)
@@ -8423,7 +8428,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try pop_function_type() else { restore(saved); return false }
     _ = o1
     guard consume("Sg") else { restore(saved); return false }
-    let made = try need(context.builder.optional(try valueOf(o1)))
+    let combined1Start = itemsCount
+    try appendItem(o1)
+    var combined1 = _Demangler.Entry.absent
+    combined1.listStart = combined1Start
+    combined1.listCount = itemsCount - combined1Start
+    let made = try need(context.builder.boundGeneric(base: try need(context.builder.knownType(.optional)), arguments: try gatherValues(combined1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)
@@ -8437,7 +8447,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try pop_type() else { restore(saved); return false }
     _ = o1
     guard consume("Sg") else { restore(saved); return false }
-    let made = try need(context.builder.optional(try valueOf(o1)))
+    let combined1Start = itemsCount
+    try appendItem(o1)
+    var combined1 = _Demangler.Entry.absent
+    combined1.listStart = combined1Start
+    combined1.listCount = itemsCount - combined1Start
+    let made = try need(context.builder.boundGeneric(base: try need(context.builder.knownType(.optional)), arguments: try gatherValues(combined1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)

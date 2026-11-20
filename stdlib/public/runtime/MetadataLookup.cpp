@@ -2757,6 +2757,8 @@ swift_getTypeByMangledNodeImpl(MetadataRequest request, Demangler &demangler,
 /// DecodedMetadataBuilder::createNominalType does for the same reference.
 /// `target` is the address that the reference's offset is relative to, plus
 /// the offset, which is the descriptor, or what points to it if `indirect`.
+/// Returns 0 with the metadata, or 1 with the descriptor if the type is
+/// generic, which needs `_swift_rt_getBoundGeneric`, or -1.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
                                                uintptr_t *result) {
@@ -2775,6 +2777,12 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   if (!descriptor)
     return -1;
 
+  // A generic type has no metadata until it has its arguments
+  if (descriptor->isGeneric()) {
+    *result = reinterpret_cast<uintptr_t>(descriptor);
+    return 1;
+  }
+
   StackAllocatedDemangler<1024> demangler;
   DecodedMetadataBuilder builder(
       demangler, [](unsigned, unsigned) { return nullptr; },
@@ -2783,6 +2791,74 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   if (type.isError() || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// A generic argument, which is metadata or an integer, and which is the
+/// substitution of a generic parameter if it is a parameter, as that is either.
+struct GeneratedLookupArgument {
+  uintptr_t word;
+  uintptr_t kind; // 0 metadata, 1 integer, 2 parameter
+};
+
+/// The descriptor that the metadata of a generic struct or enum has.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getTypeDescriptor(const Metadata *metadata,
+                                     uintptr_t *result) {
+  auto *value = dyn_cast<ValueMetadata>(metadata);
+  if (!value || !value->getDescription()->isGeneric())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(value->getDescription());
+  return 0;
+}
+
+/// Makes the metadata of a generic type from its descriptor and its
+/// arguments, as `createBoundGenericType` does, which checks what the
+/// arguments have to satisfy.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
+                                   const GeneratedLookupArgument *arguments,
+                                   size_t count, uintptr_t *result) {
+  auto *decl = dyn_cast<TypeContextDescriptor>(
+      reinterpret_cast<const ContextDescriptor *>(descriptor));
+  if (!decl)
+    return -1;
+
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+
+  // As `decodeMangledType` does, an integer is for a value parameter, and a
+  // parameter can be either
+  auto isValue = builder.getValueGenericParameterFlags(decl, count);
+  for (size_t i = 0; i < isValue.size(); ++i) {
+    if (isValue[i] ? arguments[i].kind == 0 : arguments[i].kind == 1)
+      return -1;
+  }
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> built;
+  for (size_t i = 0; i < count; ++i) {
+    if (arguments[i].kind == 0 && !arguments[i].word)
+      return -1;
+    built.push_back(DecodedMetadataBuilder::BuiltType(
+        reinterpret_cast<const void *>(arguments[i].word)));
+  }
+  auto type = builder.createBoundGenericType(decl, built,
+                                             DecodedMetadataBuilder::BuiltType());
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// What the lookup was asked to substitute for a generic parameter.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_substGenericParameter(const void *context, unsigned depth,
+                                         unsigned index, uintptr_t *result) {
+  auto &subst = *reinterpret_cast<const SubstGenericParameterFn *>(context);
+  if (!subst)
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(subst(depth, index));
   return 0;
 }
 
@@ -2927,9 +3003,11 @@ intptr_t _swift_rt_getExistentialMetatype(const Metadata *instance,
 // Finds the metadata of the type that `name` is the mangled name of, with the
 // type demangler that is generated from the grammar of the mangling, which is
 // written in Swift, in `GeneratedMetadataLookup.swift`.  It returns 0 if it
-// found it, and -1 if this has to look the name up.
+// found it, and -1 if this has to look the name up.  `substitution` is the
+// `SubstGenericParameterFn` that the lookup was given.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedGetTypeByMangledName(const char *name, size_t length,
+                                             const void *substitution,
                                              uintptr_t *result);
 
 // How many names the generated lookup found and how many it left to the C++
@@ -3033,7 +3111,7 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
       uintptr_t generated = 0;
       generatedLookupIsRunning = true;
       intptr_t status = _swift_generatedGetTypeByMangledName(
-          typeName.data(), typeName.size(), &generated);
+          typeName.data(), typeName.size(), &substGenericParam, &generated);
       bool found = status == 0;
       generatedLookupIsRunning = false;
       if (mode >= 3) {
