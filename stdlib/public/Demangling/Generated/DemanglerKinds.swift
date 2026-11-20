@@ -129,13 +129,15 @@ extension _Demangler.Kind {
   static var standardSubstitutions: _Demangler.Kind { _Demangler.Kind(rawValue: 124) }
   static var static_: _Demangler.Kind { _Demangler.Kind(rawValue: 125) }
   static var substitution: _Demangler.Kind { _Demangler.Kind(rawValue: 126) }
-  static var symbolicExtendedExistentialTypeShape: _Demangler.Kind { _Demangler.Kind(rawValue: 127) }
-  static var symbolicReference: _Demangler.Kind { _Demangler.Kind(rawValue: 128) }
-  static var throws_: _Demangler.Kind { _Demangler.Kind(rawValue: 129) }
-  static var type_: _Demangler.Kind { _Demangler.Kind(rawValue: 130) }
-  static var typeList: _Demangler.Kind { _Demangler.Kind(rawValue: 131) }
-  static var variadic: _Demangler.Kind { _Demangler.Kind(rawValue: 132) }
-  static var yieldTypes: _Demangler.Kind { _Demangler.Kind(rawValue: 133) }
+  static var symbolicDirect: _Demangler.Kind { _Demangler.Kind(rawValue: 127) }
+  static var symbolicExtendedExistentialTypeShape: _Demangler.Kind { _Demangler.Kind(rawValue: 128) }
+  static var symbolicIndirect: _Demangler.Kind { _Demangler.Kind(rawValue: 129) }
+  static var symbolicReference: _Demangler.Kind { _Demangler.Kind(rawValue: 130) }
+  static var throws_: _Demangler.Kind { _Demangler.Kind(rawValue: 131) }
+  static var type_: _Demangler.Kind { _Demangler.Kind(rawValue: 132) }
+  static var typeList: _Demangler.Kind { _Demangler.Kind(rawValue: 133) }
+  static var variadic: _Demangler.Kind { _Demangler.Kind(rawValue: 134) }
+  static var yieldTypes: _Demangler.Kind { _Demangler.Kind(rawValue: 135) }
 }
 
 /// The name of the constant, for messages
@@ -270,13 +272,15 @@ extension _Demangler.Kind: CustomStringConvertible {
     case 124: return "standardSubstitutions"
     case 125: return "static_"
     case 126: return "substitution"
-    case 127: return "symbolicExtendedExistentialTypeShape"
-    case 128: return "symbolicReference"
-    case 129: return "throws_"
-    case 130: return "type_"
-    case 131: return "typeList"
-    case 132: return "variadic"
-    case 133: return "yieldTypes"
+    case 127: return "symbolicDirect"
+    case 128: return "symbolicExtendedExistentialTypeShape"
+    case 129: return "symbolicIndirect"
+    case 130: return "symbolicReference"
+    case 131: return "throws_"
+    case 132: return "type_"
+    case 133: return "typeList"
+    case 134: return "variadic"
+    case 135: return "yieldTypes"
     default: return "Kind(rawValue: \(rawValue))"
     }
   }

@@ -197,6 +197,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return entry
   }
 
+  mutating func unit_any_generic_type_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.nominalFromDescriptor(address: try symbolicAddress(o1), indirect: false))
+    let result = _Demangler.Entry(kind: .anyGenericType, text: try addValue(made))
+    releaseScratch()
+    return result
+  }
+
+  mutating func unit_any_generic_type_1(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.nominalFromDescriptor(address: try symbolicAddress(o1), indirect: true))
+    let result = _Demangler.Entry(kind: .anyGenericType, text: try addValue(made))
+    releaseScratch()
+    return result
+  }
+
   mutating func unit_any_generic_type_2(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     var result = o1
     result.kind = .anyGenericType
@@ -361,6 +375,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return result
   }
 
+  mutating func unit_opaque_type_decl_name_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.opaqueFromDescriptor(address: try symbolicAddress(o1), indirect: false))
+    let result = _Demangler.Entry(kind: .opaqueTypeDeclName, text: try addValue(made))
+    releaseScratch()
+    return result
+  }
+
+  mutating func unit_opaque_type_decl_name_1(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.opaqueFromDescriptor(address: try symbolicAddress(o1), indirect: true))
+    let result = _Demangler.Entry(kind: .opaqueTypeDeclName, text: try addValue(made))
+    releaseScratch()
+    return result
+  }
+
   mutating func unit_pack_element_list_1(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     var result = o1
     result.kind = .packElementList
@@ -406,6 +434,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       result.listStart = listStart
       result.listCount = itemsCount - listStart
     }
+    return result
+  }
+
+  mutating func unit_protocol_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.protocolFromDescriptor(address: try symbolicAddress(o1), indirect: false))
+    let result = _Demangler.Entry(kind: .protocol_, text: try addValue(made))
+    releaseScratch()
+    return result
+  }
+
+  mutating func unit_protocol_1(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    let made = try need(context.builder.protocolFromDescriptor(address: try symbolicAddress(o1), indirect: true))
+    let result = _Demangler.Entry(kind: .protocol_, text: try addValue(made))
+    releaseScratch()
     return result
   }
 
@@ -2003,6 +2045,14 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case .anyGenericType:
         depth -= 1
         return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
+        return e
       case .substitution:
         depth -= 1
         e = try unit_any_generic_type_2(e)
@@ -2281,6 +2331,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         e = try unit_module_0(e)
         e = try unit_context_0(e)
         return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        e = try unit_nominal_type_0(e)
+        e = try unit_context_2(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
+        e = try unit_nominal_type_0(e)
+        e = try unit_context_2(e)
+        return e
       case .protocolType:
         depth -= 1
         e = try unit_any_generic_type_7(e)
@@ -2400,6 +2462,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return e
       case .anyGenericType:
         depth -= 1
+        e = try unit_nominal_type_0(e)
+        e = try unit_entity_0(e)
+        return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        e = try unit_nominal_type_0(e)
+        e = try unit_entity_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
         e = try unit_nominal_type_0(e)
         e = try unit_entity_0(e)
         return e
@@ -2962,6 +3036,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         depth -= 1
         e = try unit_nominal_type_0(e)
         return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        e = try unit_nominal_type_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
+        e = try unit_nominal_type_0(e)
+        return e
       case .substitution:
         depth -= 1
         e = try unit_any_generic_type_2(e)
@@ -3010,10 +3094,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   mutating func tryPop_opaque_type_decl_name() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     if depth > 0 {
-      let e = unsafe stack[unchecked: depth - 1]
+      var e = unsafe stack[unchecked: depth - 1]
       switch e.kind {
       case .opaqueTypeDeclName:
         depth -= 1
+        return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_opaque_type_decl_name_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_opaque_type_decl_name_1(e)
         return e
       default: break
       }
@@ -3138,6 +3230,14 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch e.kind {
       case .protocol_:
         depth -= 1
+        return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_protocol_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_protocol_1(e)
         return e
       case .objectiveCProtocolRelativeReference:
         depth -= 1
@@ -3317,6 +3417,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         e = try unit_type_28(e)
         e = try unit_result_type_0(e)
         return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        e = try unit_type_48(e)
+        e = try unit_result_type_0(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
+        e = try unit_type_48(e)
+        e = try unit_result_type_0(e)
+        return e
       case .protocolType:
         depth -= 1
         e = try unit_any_generic_type_7(e)
@@ -3494,6 +3606,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return nil
   }
 
+  mutating func tryPop_symbolic_direct() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if depth > 0 {
+      let e = unsafe stack[unchecked: depth - 1]
+      switch e.kind {
+      case .symbolicDirect:
+        depth -= 1
+        return e
+      default: break
+      }
+    }
+    return nil
+  }
+
+  mutating func pop_symbolic_direct() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if let e = try tryPop_symbolic_direct() { return e }
+    failure = .wrongOperand(position: position, expected: .symbolicDirect, found: depth > 0 ? stack[depth - 1].kind : nil)
+    return nil
+  }
+
   mutating func tryPop_symbolic_extended_existential_type_shape() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     if depth > 0 {
       let e = unsafe stack[unchecked: depth - 1]
@@ -3510,6 +3641,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func pop_symbolic_extended_existential_type_shape() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     if let e = try tryPop_symbolic_extended_existential_type_shape() { return e }
     failure = .wrongOperand(position: position, expected: .symbolicExtendedExistentialTypeShape, found: depth > 0 ? stack[depth - 1].kind : nil)
+    return nil
+  }
+
+  mutating func tryPop_symbolic_indirect() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if depth > 0 {
+      let e = unsafe stack[unchecked: depth - 1]
+      switch e.kind {
+      case .symbolicIndirect:
+        depth -= 1
+        return e
+      default: break
+      }
+    }
+    return nil
+  }
+
+  mutating func pop_symbolic_indirect() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if let e = try tryPop_symbolic_indirect() { return e }
+    failure = .wrongOperand(position: position, expected: .symbolicIndirect, found: depth > 0 ? stack[depth - 1].kind : nil)
     return nil
   }
 
@@ -3580,6 +3730,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         depth -= 1
         e = try unit_bound_generic_type_3(e)
         e = try unit_type_28(e)
+        return e
+      case .symbolicDirect:
+        depth -= 1
+        e = try unit_any_generic_type_0(e)
+        e = try unit_type_48(e)
+        return e
+      case .symbolicIndirect:
+        depth -= 1
+        e = try unit_any_generic_type_1(e)
+        e = try unit_type_48(e)
         return e
       case .protocolType:
         depth -= 1
@@ -5267,32 +5427,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return result
   }
 
-  mutating func atom_any_generic_type_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{1}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.nominalFromDescriptor(address: try symbolicAddress(o1), indirect: false))
-    let result = _Demangler.Entry(kind: .anyGenericType, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
-  mutating func atom_any_generic_type_1() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{2}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.nominalFromDescriptor(address: try symbolicAddress(o1), indirect: true))
-    let result = _Demangler.Entry(kind: .anyGenericType, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
   mutating func read_any_generic_type() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     if let e = try atom_any_generic_type_9() { return e }
-    if let e = try atom_any_generic_type_0() { return e }
-    if let e = try atom_any_generic_type_1() { return e }
     return nil
   }
 
@@ -5812,34 +5948,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return nil
   }
 
-  mutating func atom_opaque_type_decl_name_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{1}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.opaqueFromDescriptor(address: try symbolicAddress(o1), indirect: false))
-    let result = _Demangler.Entry(kind: .opaqueTypeDeclName, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
-  mutating func atom_opaque_type_decl_name_1() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{2}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.opaqueFromDescriptor(address: try symbolicAddress(o1), indirect: true))
-    let result = _Demangler.Entry(kind: .opaqueTypeDeclName, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
-  mutating func read_opaque_type_decl_name() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    if let e = try atom_opaque_type_decl_name_0() { return e }
-    if let e = try atom_opaque_type_decl_name_1() { return e }
-    return nil
-  }
-
   mutating func atom_param_convention_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let saved = save()
     guard consume("z") else { restore(saved); return nil }
@@ -5874,34 +5982,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     if let e = try atom_param_convention_0() { return e }
     if let e = try atom_param_convention_1() { return e }
     if let e = try atom_param_convention_2() { return e }
-    return nil
-  }
-
-  mutating func atom_protocol_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{1}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.protocolFromDescriptor(address: try symbolicAddress(o1), indirect: false))
-    let result = _Demangler.Entry(kind: .protocol_, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
-  mutating func atom_protocol_1() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let saved = save()
-    guard consume("\u{2}") else { restore(saved); return nil }
-    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
-    _ = o1
-    let made = try need(context.builder.protocolFromDescriptor(address: try symbolicAddress(o1), indirect: true))
-    let result = _Demangler.Entry(kind: .protocol_, text: try addValue(made))
-    releaseScratch()
-    return result
-  }
-
-  mutating func read_protocol() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    if let e = try atom_protocol_0() { return e }
-    if let e = try atom_protocol_1() { return e }
     return nil
   }
 
@@ -6033,6 +6113,22 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return nil
   }
 
+  mutating func atom_symbolic_direct_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let saved = save()
+    guard consume("\u{1}") else { restore(saved); return nil }
+    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
+    _ = o1
+    var result = o1
+    result.kind = .symbolicDirect
+    try addSubstitution(result)
+    return result
+  }
+
+  mutating func read_symbolic_direct() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if let e = try atom_symbolic_direct_0() { return e }
+    return nil
+  }
+
   mutating func atom_symbolic_extended_existential_type_shape_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let saved = save()
     guard consume("\n") else { restore(saved); return nil }
@@ -6058,6 +6154,22 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func read_symbolic_extended_existential_type_shape() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     if let e = try atom_symbolic_extended_existential_type_shape_0() { return e }
     if let e = try atom_symbolic_extended_existential_type_shape_1() { return e }
+    return nil
+  }
+
+  mutating func atom_symbolic_indirect_0() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let saved = save()
+    guard consume("\u{2}") else { restore(saved); return nil }
+    guard let o1 = try readToken_RELATIVE_OFFSET() else { restore(saved); return nil }
+    _ = o1
+    var result = o1
+    result.kind = .symbolicIndirect
+    try addSubstitution(result)
+    return result
+  }
+
+  mutating func read_symbolic_indirect() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    if let e = try atom_symbolic_indirect_0() { return e }
     return nil
   }
 
@@ -8879,13 +8991,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     failure = nil
     switch byte(unchecked: position) {
     case 0x01:
-      if let e = try atom_any_generic_type_0() { try push(e); return }
-      if let e = try atom_opaque_type_decl_name_0() { try push(e); return }
-      if let e = try atom_protocol_0() { try push(e); return }
+      if let e = try atom_symbolic_direct_0() { try push(e); return }
     case 0x02:
-      if let e = try atom_any_generic_type_1() { try push(e); return }
-      if let e = try atom_opaque_type_decl_name_1() { try push(e); return }
-      if let e = try atom_protocol_1() { try push(e); return }
+      if let e = try atom_symbolic_indirect_0() { try push(e); return }
     case 0x0a:
       if let e = try atom_symbolic_extended_existential_type_shape_0() { try push(e); return }
     case 0x0b:
