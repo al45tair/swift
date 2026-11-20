@@ -2860,6 +2860,25 @@ intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
   return 0;
 }
 
+/// The type that a name of an associated type of a protocol is for a type,
+/// which is what `createDependentMemberType` makes of it.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getDependentMember(const Metadata *base, uintptr_t protocol,
+                                      const char *name, size_t length,
+                                      uintptr_t *result) {
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createDependentMemberType(
+      StringRef(name, length), DecodedMetadataBuilder::BuiltType(base),
+      DecodedMetadataBuilder::BuiltProtocolDecl(protocol));
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
 /// What the lookup was asked to substitute for a generic parameter.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_substGenericParameter(const void *context, unsigned depth,
@@ -3013,11 +3032,13 @@ intptr_t _swift_rt_getExistentialMetatype(const Metadata *instance,
 // type demangler that is generated from the grammar of the mangling, which is
 // written in Swift, in `GeneratedMetadataLookup.swift`.  It returns 0 if it
 // found it, and -1 if this has to look the name up.  `substitution` is the
-// `SubstGenericParameterFn` that the lookup was given.
+// `SubstGenericParameterFn` that the lookup was given.  `ownership` is the
+// bits of `TypeReferenceOwnership`: 1 is weak, 2 unowned, 4 unmanaged.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedGetTypeByMangledName(const char *name, size_t length,
                                              const void *substitution,
-                                             uintptr_t *result);
+                                             uintptr_t *result,
+                                             uint8_t *ownership);
 
 // How many names the generated lookup found and how many it left to the C++
 // lookup, which is said at exit if the mode is 3
@@ -3117,9 +3138,11 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
                     : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
     if (mode) {
       uintptr_t generated = 0;
+      uint8_t generatedOwnership = 0;
       generatedLookupIsRunning = true;
       intptr_t status = _swift_generatedGetTypeByMangledName(
-          typeName.data(), typeName.size(), &substGenericParam, &generated);
+          typeName.data(), typeName.size(), &substGenericParam, &generated,
+          &generatedOwnership);
       bool found = status == 0;
       generatedLookupIsRunning = false;
       if (mode >= 3) {
@@ -3129,8 +3152,14 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
       }
       if (found) {
         auto *metadata = reinterpret_cast<const Metadata *>(generated);
-        TypeInfo info{swift_checkMetadataState(request, metadata),
-                      TypeReferenceOwnership()};
+        TypeReferenceOwnership ownership;
+        if (generatedOwnership & 1)
+          ownership.setWeak();
+        if (generatedOwnership & 2)
+          ownership.setUnowned();
+        if (generatedOwnership & 4)
+          ownership.setUnmanaged();
+        TypeInfo info{swift_checkMetadataState(request, metadata), ownership};
         if (mode >= 2) {
           // Check it against the other, as a test
           NodePointer other = demangler.demangleTypeRef(typeName);
@@ -3141,7 +3170,13 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
                                                  substWitnessTable)
                     : TypeLookupErrorOr<TypeInfo>(TypeInfo());
           if (expected.isError() || !expected.getType() ||
-              expected.getType().getMetadata() != info.getMetadata()) {
+              expected.getType().getMetadata() != info.getMetadata() ||
+              expected.getType().getReferenceOwnership().isWeak() !=
+                  ownership.isWeak() ||
+              expected.getType().getReferenceOwnership().isUnowned() !=
+                  ownership.isUnowned() ||
+              expected.getType().getReferenceOwnership().isUnmanaged() !=
+                  ownership.isUnmanaged()) {
             swift::fatalError(
                 0, "generated metadata lookup of '%.*s' found %p, which "
                    "the other found as %p\n",

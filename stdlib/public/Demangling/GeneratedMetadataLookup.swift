@@ -130,6 +130,12 @@ private func getTypeDescriptor(
   _ metadata: MetadataPointer, _ result: UnsafeMutablePointer<UInt>
 ) -> Int
 
+@_silgen_name("_swift_rt_getDependentMember")
+private func getDependentMember(
+  _ base: MetadataPointer, _ protocolReference: ProtocolPointer,
+  _ name: UnsafePointer<UInt8>?, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
 @_silgen_name("_swift_rt_substGenericParameter")
 private func substGenericParameter(
   _ substitution: UnsafeRawPointer, _ depth: UInt32, _ index: UInt32,
@@ -196,8 +202,64 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// The `SubstGenericParameterFn` that the lookup was given, or none
   let substitution: UnsafeRawPointer?
 
+  /// How the type is held, which is the bits of `TypeReferenceOwnership` that the lookup gives
+  /// back: 1 is weak, 2 is unowned and 4 is unmanaged
+  var ownership: UInt8 = 0
+
   init(substitution: UnsafeRawPointer?) {
     unsafe self.substitution = substitution
+  }
+
+  mutating func weakStorage(_ base: BuiltValue) -> BuiltValue? {
+    ownership |= 1
+    return base
+  }
+
+  mutating func unownedStorage(_ base: BuiltValue) -> BuiltValue? {
+    ownership |= 2
+    return base
+  }
+
+  mutating func unmanagedStorage(_ base: BuiltValue) -> BuiltValue? {
+    ownership |= 4
+    return base
+  }
+
+  /// The type that an associated type of a protocol is for a type
+  private func member(
+    of base: BuiltValue, _ member: borrowing _Demangler.AssocTypeName<BuiltValue>
+  ) -> BuiltValue? {
+    guard let base = type(of: base) else { return nil }
+    switch member {
+      case .plain: return nil
+      case .inProtocol(let name, let protocolValue):
+        guard let protocolReference = protocolValue.protocolReference else { return nil }
+        var result: MetadataPointer? = nil
+        let status = unsafe name.span.withUnsafeBufferPointer { bytes in
+          unsafe getDependentMember(base, protocolReference, bytes.baseAddress, bytes.count, &result)
+        }
+        guard status == 0, let result else { return nil }
+        return BuiltValue(result)
+    }
+  }
+
+  mutating func dependentMember(
+    base: BuiltValue, member name: borrowing _Demangler.AssocTypeName<BuiltValue>
+  ) -> BuiltValue? {
+    return member(of: base, name)
+  }
+
+  mutating func dependentMemberChain(
+    base: BuiltValue, members: borrowing _Demangler.List<_Demangler.AssocTypeName<BuiltValue>>
+  ) -> BuiltValue? {
+    var current = base
+    var i = 0
+    while i < members.count {
+      guard let next = member(of: current, members[i]) else { return nil }
+      current = next
+      i += 1
+    }
+    return current
   }
 
   func other() -> BuiltValue? { return nil }
@@ -595,7 +657,8 @@ internal func _swift_generatedGetTypeByMangledName(
   _ name: UnsafePointer<CChar>?,
   _ length: Int,
   _ substitution: UnsafeRawPointer?,
-  _ result: UnsafeMutablePointer<UInt>?
+  _ result: UnsafeMutablePointer<UInt>?,
+  _ ownership: UnsafeMutablePointer<UInt8>?
 ) -> Int {
   guard length > 0, let name = unsafe name, let result = unsafe result else { return unsupported }
   let bytes = unsafe UnsafeBufferPointer(
@@ -607,6 +670,7 @@ internal func _swift_generatedGetTypeByMangledName(
     // A name that is a protocol means the type of the protocol
     guard let metadata = builder.type(of: value) else { return unsupported }
     unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
+    unsafe ownership?.pointee = builder.ownership
     return found
   } catch {
     switch error {
