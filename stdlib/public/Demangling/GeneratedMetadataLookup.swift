@@ -259,6 +259,10 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return BuiltValue(parameter: result)
   }
 
+  mutating func genericParameter(_ parameter: _Demangler.GenericParamIndex) -> BuiltValue? {
+    return genericParameter(depth: parameter.depth, index: parameter.index)
+  }
+
   mutating func integerType(_ value: Int) -> BuiltValue? {
     return BuiltValue(integer: value)
   }
@@ -304,6 +308,14 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
     return bound(descriptor: base, arguments: values(of: arguments))
+  }
+
+  /// The arguments of every level are given to the descriptor together, as the C++ lookup does
+  /// for a reference to a descriptor, which has no parent type
+  mutating func nestedBoundGeneric(
+    base: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>
+  ) -> BuiltValue? {
+    return bound(descriptor: base, arguments: values(of: arguments.arguments))
   }
 
   /// The descriptor of a generic type of the standard library, which the metadata of one of
