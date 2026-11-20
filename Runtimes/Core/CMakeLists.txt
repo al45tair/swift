@@ -103,6 +103,8 @@ defaulted_option(SwiftCore_ENABLE_LIBRARY_EVOLUTION "Generate ABI resilient runt
 defaulted_option(SwiftCore_ENABLE_CRASH_REPORTER_CLIENT "Enable Apple CrashReporter integration")
 defaulted_option(SwiftCore_ENABLE_OBJC_INTEROP "Enable runtime ObjC interop")
 defaulted_option(SwiftCore_ENABLE_TYPE_PRINTING "Enable printing type names")
+defaulted_option(SwiftCore_ENABLE_GENERATED_DEMANGLER "Use the demangler that is generated from the grammar of the mangling, written in Swift, in place of the C++ one, for demangling symbols to text")
+defaulted_option(SwiftCore_ENABLE_GENERATED_DEMANGLER_FALLBACK "With the generated demangler, use the C++ demangler for the names that it can't make text of")
 defaulted_option(SwiftCore_ENABLE_VECTOR_TYPES "Enable vector support")
 defaulted_option(SwiftCore_ENABLE_REFLECTION "Enable runtime support for mirrors and reflection support")
 defaulted_option(SwiftCore_ENABLE_RUNTIME_FUNCTION_COUNTERS "Enable runtime function counter support")

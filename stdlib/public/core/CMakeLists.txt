@@ -323,6 +323,23 @@ if(NOT BOOTSTRAPPING_MODE STREQUAL "OFF" AND NOT SWIFT_FREESTANDING_FLAVOR AND N
   list(APPEND SWIFTLIB_SOURCES ObjectIdentifier+DebugDescription.swift)
 endif()
 
+# The demangler that is generated from the grammar of the mangling lives with the other
+# demangler, rather than here.  It is a static library of its own that is linked into the
+# standard library, below, so that it can be built with a higher LLVM inlining threshold than the
+# rest of the library.  `Scripts/regenerate-for-swift.sh` in demangle-gen writes it.
+if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
+  if(SWIFT_BUILD_STATIC_STDLIB OR NOT BOOTSTRAPPING_MODE MATCHES "^(OFF|HOSTTOOLS)$")
+    message(FATAL_ERROR "SWIFT_STDLIB_USE_GENERATED_DEMANGLER needs the dynamic standard library, "
+                        "and no bootstrapping of the compiler")
+  endif()
+  file(GLOB_RECURSE generated_demangler_sources
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/Generated/*.swift")
+  list(SORT generated_demangler_sources)
+  # What the C++ runtime calls to use it
+  list(APPEND generated_demangler_sources
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift")
+endif()
+
 list(APPEND SWIFTLIB_EMBEDDED_SOURCES
   EmbeddedCasting.swift
   EmbeddedRuntime.swift
@@ -497,6 +514,29 @@ add_swift_target_library(swiftCore
                   MACCATALYST_BUILD_FLAVOR
                     zippered
                  )
+
+# The generated demangler, as a static library for each architecture, which is linked into the
+# standard library.  It is compiled against the module of the standard library, and has an
+# inlining threshold that suits its many small functions, which would make the rest of the
+# standard library a lot bigger if it had it too.
+if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
+  add_swift_target_library(swiftGeneratedDemangler STATIC
+    NO_SWIFTMODULE
+    ${generated_demangler_sources}
+    SWIFT_COMPILE_FLAGS
+      # The standard library is linked to this, and not the other way round
+      -Xfrontend -disable-all-autolinking
+      -Xllvm -inline-threshold=2500
+    INSTALL_IN_COMPONENT never_install)
+  foreach(sdk ${SWIFT_SDKS})
+    set(lib_dir "${SWIFT_SDK_${sdk}_LIB_SUBDIR}")
+    foreach(ARCH ${SWIFT_SDK_${sdk}_ARCHITECTURES})
+      add_dependencies("swiftGeneratedDemangler-${lib_dir}-${ARCH}" "swiftCore-swiftmodule-${lib_dir}-${ARCH}")
+      add_dependencies("swiftCore-${lib_dir}-${ARCH}" "swiftGeneratedDemangler-${lib_dir}-${ARCH}")
+      target_link_libraries("swiftCore-${lib_dir}-${ARCH}" PRIVATE "swiftGeneratedDemangler-${lib_dir}-${ARCH}")
+    endforeach()
+  endforeach()
+endif()
 
 # When a binary built with an older deployment target is run with a new
 # standard library, the symbols that were previously in the backward

@@ -140,6 +140,14 @@ option(SWIFT_STDLIB_HAS_TYPE_PRINTING
        "Build stdlib with support for printing user-friendly type name as strings at runtime"
        TRUE)
 
+option(SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+       "Build stdlib with the demangler that is generated from the grammar of the mangling, written in Swift, in place of the C++ one, for the runtime's demangling of symbols to text.  It is built as a static library that is linked into the standard library, and needs the dynamic standard library without bootstrapping"
+       FALSE)
+
+option(SWIFT_STDLIB_GENERATED_DEMANGLER_FALLBACK
+       "With the generated demangler, use the C++ demangler for the names that it can't make text of"
+       TRUE)
+
 set(SWIFT_STDLIB_TRAP_FUNCTION "" CACHE STRING
   "Name of function to call instead of emitting a trap instruction in the stdlib")
 

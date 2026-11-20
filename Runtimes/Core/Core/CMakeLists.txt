@@ -293,6 +293,22 @@ if(NOT LINUX AND NOT ANDROID)
   target_sources(swiftCore PRIVATE ObjectIdentifier+DebugDescription.swift)
 endif()
 
+# The sources of the demangler that is generated from the grammar of the mangling are with the
+# other demangler, in the compiler's sources.  They are a static library of their own that is
+# linked into this one, below, so that they can have an LLVM inlining threshold that would make
+# the rest of the standard library a lot bigger.
+if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
+  file(GLOB_RECURSE generated_demangler_sources
+    "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/Generated/*.swift")
+  list(SORT generated_demangler_sources)
+  # What the C++ runtime calls to use it
+  list(APPEND generated_demangler_sources
+    "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift")
+endif()
+if(NOT SwiftCore_GROUP_INFO_JSON)
+  set(SwiftCore_GROUP_INFO_JSON "${CMAKE_CURRENT_SOURCE_DIR}/GroupInfo.json")
+endif()
+
 if(SwiftCore_ENABLE_COMMANDLINE_SUPPORT)
   target_sources(swiftCore PRIVATE
     CommandLine.swift)
@@ -352,7 +368,7 @@ target_compile_options(swiftCore PRIVATE
   "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-enable-experimental-feature BackDeployFrozenValueTypes>"
   $<$<COMPILE_LANGUAGE:Swift>:-parse-stdlib>
   $<$<COMPILE_LANGUAGE:Swift>:-nostdimport>
-  "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -group-info-path -Xfrontend ${CMAKE_CURRENT_SOURCE_DIR}/GroupInfo.json>"
+  "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -group-info-path -Xfrontend ${SwiftCore_GROUP_INFO_JSON}>"
   "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-objc-attr-requires-foundation-module>"
   "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -require-explicit-availability=ignore>"
   "$<$<AND:$<PLATFORM_ID:Darwin>,$<COMPILE_LANGUAGE:Swift>>:SHELL:-Xfrontend -previous-module-installname-map-file -Xfrontend ${CMAKE_CURRENT_SOURCE_DIR}/PreviousModuleInstallName.json>")
@@ -380,6 +396,57 @@ target_link_libraries(swiftCore
     swiftShims
   INTERFACE
     swiftRuntimeCoreCMakeConfig)
+
+if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
+  add_library(swiftGeneratedDemangler STATIC ${generated_demangler_sources})
+  set_target_properties(swiftGeneratedDemangler PROPERTIES
+    Swift_MODULE_NAME SwiftGeneratedDemangler)
+  target_compile_options(swiftGeneratedDemangler PRIVATE
+    $<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>
+    $<$<COMPILE_LANGUAGE:Swift>:-nostdimport>
+    # The standard library is linked to this, and not the other way round
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-all-autolinking>"
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-implicit-concurrency-module-import>"
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-implicit-string-processing-module-import>"
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-enable-experimental-feature Lifetimes>"
+    "$<$<COMPILE_LANGUAGE:Swift>:-strict-memory-safety>"
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xllvm -inline-threshold=2500>"
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-I ${CMAKE_CURRENT_BINARY_DIR}>")
+  target_link_libraries(swiftGeneratedDemangler PRIVATE swiftShims)
+  # It needs the module of this library, which is made when its sources are compiled, and
+  # not when they are linked, which needs this
+  set(swiftCore_module "${CMAKE_CURRENT_BINARY_DIR}/Swift.swiftmodule")
+  set_source_files_properties("${swiftCore_module}" PROPERTIES GENERATED TRUE)
+  add_custom_target(swiftCore-module DEPENDS "${swiftCore_module}")
+  add_dependencies(swiftGeneratedDemangler swiftCore-module)
+  if(BUILD_SHARED_LIBS)
+    # Linked by its file, and not as a dependency of the target, which would make every
+    # source of this library wait for it
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
+      target_link_options(swiftCore PRIVATE $<TARGET_FILE:swiftGeneratedDemangler>)
+    else()
+      # The linker only takes from an archive what is needed by what came before it, and this
+      # is before the objects of the runtime that need it
+      target_link_options(swiftCore PRIVATE
+        "LINKER:--whole-archive,$<TARGET_FILE:swiftGeneratedDemangler>,--no-whole-archive")
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+      # What the demangler imports from the standard library is defined in this library, which
+      # the linker says, and /WX makes that an error
+      target_link_options(swiftCore PRIVATE "SHELL:-Xlinker /ignore:4217")
+    endif()
+    set_property(TARGET swiftCore APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:swiftGeneratedDemangler>)
+  else()
+    # The object of the demangler is a member of this archive, and is not a dependency of the
+    # target, which would make every source of this library wait for it
+    set(demangler_object
+      "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/swiftGeneratedDemangler.dir/SwiftGeneratedDemangler${CMAKE_Swift_OUTPUT_EXTENSION}")
+    set_source_files_properties("${demangler_object}" PROPERTIES
+      EXTERNAL_OBJECT TRUE
+      GENERATED TRUE)
+    target_sources(swiftCore PRIVATE "${demangler_object}")
+  endif()
+endif()
 
 string(TOLOWER "${SwiftCore_OBJECT_FORMAT}" SwiftCore_OBJECT_FORMAT_lc)
 # Runtime clients need the Swift image-registration object on their link lines

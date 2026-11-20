@@ -9,6 +9,7 @@ set(SwiftCore_ENABLE_BACKTRACING_default OFF) # TODO: enable this by default
 
 set(SwiftCore_ENABLE_STDIN_default ON)
 set(SwiftCore_ENABLE_TYPE_PRINTING_default ON)
+set(SwiftCore_ENABLE_GENERATED_DEMANGLER_FALLBACK_default ON)
 
 set(SwiftCore_ENABLE_STRICT_AVAILABILITY_default OFF)
 
