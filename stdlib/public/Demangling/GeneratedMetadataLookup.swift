@@ -33,6 +33,43 @@ private struct MetadataPointer: BitwiseCopyable {
   }
 }
 
+/// A reference to a protocol, which is what the runtime calls a `ProtocolDescriptorRef`: the address of the
+/// descriptor of a Swift protocol, which is only passed on
+@unsafe
+private struct ProtocolPointer: BitwiseCopyable {
+  let rawValue: UnsafeRawPointer
+
+  init(_ rawValue: UnsafeRawPointer) {
+    unsafe self.rawValue = rawValue
+  }
+}
+
+/// What the builder makes: a type, or a protocol, which is a type if it is wanted as one
+@unsafe
+private struct BuiltValue: BitwiseCopyable {
+  enum Kind: UInt8 {
+    case type
+    case `protocol`
+  }
+
+  let rawValue: UnsafeRawPointer
+  let kind: Kind
+
+  init(_ type: MetadataPointer) {
+    unsafe self.rawValue = type.rawValue
+    self.kind = .type
+  }
+
+  init(_ protocolReference: ProtocolPointer) {
+    unsafe self.rawValue = protocolReference.rawValue
+    self.kind = .protocol
+  }
+
+  var protocolReference: ProtocolPointer? {
+    return kind == .protocol ? unsafe ProtocolPointer(rawValue) : nil
+  }
+}
+
 // What the runtime has for the builder to call, in `MetadataLookup.cpp`.  Each makes the
 // metadata, and puts it in `result`, and says with 0 that it did, and with -1 that the C++
 // lookup has to look the name up.
@@ -40,6 +77,22 @@ private struct MetadataPointer: BitwiseCopyable {
 @_silgen_name("_swift_rt_getMetadataForDescriptorRef")
 private func getMetadataForDescriptorRef(
   _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getProtocolFromRef")
+private func getProtocolFromRef(
+  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<ProtocolPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getStandardProtocol")
+private func getStandardProtocol(
+  _ name: UnsafePointer<UInt8>, _ length: Int, _ result: UnsafeMutablePointer<ProtocolPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getProtocolComposition")
+private func getProtocolComposition(
+  _ protocols: UnsafePointer<ProtocolPointer>?, _ count: Int, _ superclass: MetadataPointer?,
+  _ classBound: Bool, _ result: UnsafeMutablePointer<MetadataPointer?>
 ) -> Int
 
 @_silgen_name("_swift_rt_getMetatype")
@@ -75,58 +128,126 @@ private let unsupported = -1
 /// runtime.
 @available(SwiftStdlib 6.4, *)
 private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
-  typealias Value = MetadataPointer
+  typealias Value = BuiltValue
   typealias Address = UInt
 
-  func other() -> MetadataPointer? { return nil }
+  func other() -> BuiltValue? { return nil }
+
+  /// The metadata of what a value is, which for a protocol is the existential type of it
+  func type(of value: BuiltValue) -> MetadataPointer? {
+    if let protocolReference = value.protocolReference {
+      return composition(of: [protocolReference], superclass: nil, classBound: false)
+    }
+    return unsafe MetadataPointer(value.rawValue)
+  }
+
+  /// The existential type of some protocols, which is `Any` if there are none
+  private func composition(
+    of protocols: [ProtocolPointer], superclass: MetadataPointer?, classBound: Bool
+  ) -> MetadataPointer? {
+    var result: MetadataPointer? = nil
+    let status = unsafe protocols.withUnsafeBufferPointer { buffer in
+      unsafe getProtocolComposition(buffer.baseAddress, buffer.count, superclass, classBound, &result)
+    }
+    return status == 0 ? result : nil
+  }
+
+  /// The protocols of a list of values, which have to be protocols
+  private func protocols(
+    of values: borrowing _Demangler.List<BuiltValue>
+  ) -> [ProtocolPointer]? {
+    var protocols: [ProtocolPointer] = []
+    var i = 0
+    while i < values.count {
+      guard let reference = values[i].protocolReference else { return nil }
+      protocols.append(reference)
+      i += 1
+    }
+    return protocols
+  }
 
   /// A type that a descriptor of a nominal type refers to, which has no generic arguments.  The
   /// address is the descriptor, or the pointer to it, which the name has an offset to.
-  mutating func nominalFromDescriptor(address: UInt, indirect: Bool) -> MetadataPointer? {
+  mutating func nominalFromDescriptor(address: UInt, indirect: Bool) -> BuiltValue? {
     var result: MetadataPointer? = nil
-    guard unsafe getMetadataForDescriptorRef(address, indirect, &result) == 0 else { return nil }
-    return result
+    guard unsafe getMetadataForDescriptorRef(address, indirect, &result) == 0, let result
+    else { return nil }
+    return BuiltValue(result)
   }
 
-  mutating func metatype(_ instance: MetadataPointer) -> MetadataPointer? {
+  mutating func protocolFromDescriptor(address: UInt, indirect: Bool) -> BuiltValue? {
+    var result: ProtocolPointer? = nil
+    guard unsafe getProtocolFromRef(address, indirect, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func protocolComposition(protocols list: borrowing _Demangler.List<BuiltValue>) -> BuiltValue? {
+    guard let protocols = protocols(of: list), let result = composition(
+      of: protocols, superclass: nil, classBound: false)
+    else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func protocolComposition(
+    protocols list: borrowing _Demangler.List<BuiltValue>, superclass: BuiltValue
+  ) -> BuiltValue? {
+    guard let protocols = protocols(of: list), let superclass = type(of: superclass),
+      let result = composition(of: protocols, superclass: superclass, classBound: false)
+    else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func protocolComposition(
+    protocols list: borrowing _Demangler.List<BuiltValue>, classBound: Bool
+  ) -> BuiltValue? {
+    guard let protocols = protocols(of: list), let result = composition(
+      of: protocols, superclass: nil, classBound: classBound)
+    else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func metatype(_ instance: BuiltValue) -> BuiltValue? {
+    guard let instance = type(of: instance) else { return nil }
     var result: MetadataPointer? = nil
-    guard unsafe getMetatype(instance, &result) == 0 else { return nil }
-    return result
+    guard unsafe getMetatype(instance, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
   mutating func metatype(
-    _ instance: MetadataPointer, representation: _Demangler.MetatypeRepr
-  ) -> MetadataPointer? {
+    _ instance: BuiltValue, representation: _Demangler.MetatypeRepr
+  ) -> BuiltValue? {
     // The runtime makes the same metadata whatever the representation is
     return metatype(instance)
   }
 
-  mutating func existentialMetatype(_ instance: MetadataPointer) -> MetadataPointer? {
+  mutating func existentialMetatype(_ instance: BuiltValue) -> BuiltValue? {
+    guard let instance = type(of: instance) else { return nil }
     var result: MetadataPointer? = nil
-    guard unsafe getExistentialMetatype(instance, &result) == 0 else { return nil }
-    return result
+    guard unsafe getExistentialMetatype(instance, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
   mutating func existentialMetatype(
-    _ instance: MetadataPointer, representation: _Demangler.MetatypeRepr
-  ) -> MetadataPointer? {
+    _ instance: BuiltValue, representation: _Demangler.MetatypeRepr
+  ) -> BuiltValue? {
     return existentialMetatype(instance)
   }
 
   /// A tuple, of at most 16 elements
   mutating func tuple(
-    _ elements: borrowing _Demangler.List<_Demangler.Parameter<MetadataPointer>>
-  ) -> MetadataPointer? {
+    _ elements: borrowing _Demangler.List<_Demangler.Parameter<BuiltValue>>
+  ) -> BuiltValue? {
     let count = elements.count
     guard count <= 16 else { return nil }
     guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
-    var types = InlineArray<16, MetadataPointer>(repeating: MetadataPointer(none))
+    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
     var labels = InlineArray<16, LabelReference>(repeating: LabelReference(start: nil, length: 0))
     var i = 0
     while i < count {
       // A variadic element is an error for the C++ lookup, which says so
       if elements[i].variadic == true { return nil }
-      types[i] = elements[i].type
+      guard let element = type(of: elements[i].type) else { return nil }
+      types[i] = element
       switch elements[i].label {
         case .some(let name):
           name.span.withUnsafeBufferPointer { bytes in
@@ -143,22 +264,53 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         unsafe getTuple(types.baseAddress, labels.baseAddress, count, &result)
       }
     }
-    return status == 0 ? result : nil
+    guard status == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
-  /// The metadata of the types of the standard library that have no generic parameters
-  mutating func knownType(_ kind: _Demangler.KnownTypeKind) -> MetadataPointer? {
+  /// A type of the standard library that has no generic parameters, or a protocol of it
+  mutating func knownType(_ kind: _Demangler.KnownTypeKind) -> BuiltValue? {
     switch kind {
-      case .int: return MetadataPointer(of: Int.self)
-      case .uInt: return MetadataPointer(of: UInt.self)
-      case .bool: return MetadataPointer(of: Bool.self)
-      case .double: return MetadataPointer(of: Double.self)
-      case .float: return MetadataPointer(of: Float.self)
-      case .string: return MetadataPointer(of: String.self)
-      case .substring: return MetadataPointer(of: Substring.self)
-      case .character: return MetadataPointer(of: Character.self)
+      case .int: return BuiltValue(MetadataPointer(of: Int.self))
+      case .uInt: return BuiltValue(MetadataPointer(of: UInt.self))
+      case .bool: return BuiltValue(MetadataPointer(of: Bool.self))
+      case .double: return BuiltValue(MetadataPointer(of: Double.self))
+      case .float: return BuiltValue(MetadataPointer(of: Float.self))
+      case .string: return BuiltValue(MetadataPointer(of: String.self))
+      case .substring: return BuiltValue(MetadataPointer(of: Substring.self))
+      case .character: return BuiltValue(MetadataPointer(of: Character.self))
+      case .binaryFloatingPoint: return standardProtocol("BinaryFloatingPoint")
+      case .encodable: return standardProtocol("Encodable")
+      case .decodable: return standardProtocol("Decodable")
+      case .floatingPoint: return standardProtocol("FloatingPoint")
+      case .randomNumberGenerator: return standardProtocol("RandomNumberGenerator")
+      case .hashable: return standardProtocol("Hashable")
+      case .numeric: return standardProtocol("Numeric")
+      case .bidirectionalCollection: return standardProtocol("BidirectionalCollection")
+      case .randomAccessCollection: return standardProtocol("RandomAccessCollection")
+      case .comparable: return standardProtocol("Comparable")
+      case .collection: return standardProtocol("Collection")
+      case .mutableCollection: return standardProtocol("MutableCollection")
+      case .rangeReplaceableCollection: return standardProtocol("RangeReplaceableCollection")
+      case .equatable: return standardProtocol("Equatable")
+      case .sequence: return standardProtocol("Sequence")
+      case .iteratorProtocol: return standardProtocol("IteratorProtocol")
+      case .unsignedInteger: return standardProtocol("UnsignedInteger")
+      case .rangeExpression: return standardProtocol("RangeExpression")
+      case .strideable: return standardProtocol("Strideable")
+      case .rawRepresentable: return standardProtocol("RawRepresentable")
+      case .stringProtocol: return standardProtocol("StringProtocol")
+      case .signedInteger: return standardProtocol("SignedInteger")
+      case .binaryInteger: return standardProtocol("BinaryInteger")
       default: return nil
     }
+  }
+
+  private func standardProtocol(_ name: StaticString) -> BuiltValue? {
+    var result: ProtocolPointer? = nil
+    guard unsafe getStandardProtocol(name.utf8Start, name.utf8CodeUnitCount, &result) == 0, let result
+    else { return nil }
+    return BuiltValue(result)
   }
 }
 
@@ -181,8 +333,10 @@ internal func _swift_generatedGetTypeByMangledName(
     start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
   var builder = MetadataBuilder()
   do throws(_Demangler.DemangleError) {
-    let metadata = unsafe try _Demangler.demangleType(
+    let value = unsafe try _Demangler.demangleType(
       bytes.span, at: UInt(bitPattern: name), memory: _Demangler.LocalMemory(), builder: &builder)
+    // A name that is a protocol means the type of the protocol
+    guard let metadata = builder.type(of: value) else { return unsupported }
     unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
     return found
   } catch {

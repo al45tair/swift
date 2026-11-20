@@ -2814,6 +2814,82 @@ intptr_t _swift_rt_getTuple(const uintptr_t *elements,
   return 0;
 }
 
+/// Finds the protocol descriptor that a symbolic reference refers to, as the C++ lookup
+/// makes a protocol of it, and puts it in `result` as a ProtocolDescriptorRef, which is the
+/// descriptor for a Swift protocol.  It says -1 for anything else.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getProtocolFromRef(uintptr_t target, bool indirect,
+                                      uintptr_t *result) {
+  uintptr_t pointer = target;
+  if (indirect && pointer) {
+    ContextDescriptor *contextPtr =
+        *(const TargetSignedContextPointer<InProcess> *)pointer;
+    pointer = (uintptr_t)contextPtr;
+  }
+  if (!pointer)
+    return -1;
+  auto *descriptor = dyn_cast<ProtocolDescriptor>(
+      reinterpret_cast<const ContextDescriptor *>(pointer));
+  if (!descriptor)
+    return -1;
+  // The same bits as ProtocolDescriptorRef::forSwift(descriptor)
+  *result = reinterpret_cast<uintptr_t>(descriptor);
+  return 0;
+}
+
+/// Finds the descriptor of the protocol of the standard library that has the
+/// name `name`, as `Hashable`, which the C++ lookup finds from its short mangling.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getStandardProtocol(const char *name, size_t length,
+                                       uintptr_t *result) {
+#if SWIFT_STDLIB_SHORT_MANGLING_LOOKUPS
+  StringRef protocolName(name, length);
+#define STANDARD_PROTOCOL_Protocol(MANGLING, TYPENAME)                        \
+  if (stringRefEqualsCString(protocolName, #TYPENAME)) {                      \
+    *result = reinterpret_cast<uintptr_t>(                                    \
+        &DESCRIPTOR_MANGLING(MANGLING,                                        \
+                             DESCRIPTOR_MANGLING_SUFFIX(Protocol)));          \
+    return 0;                                                                 \
+  }
+#define STANDARD_PROTOCOL_Structure(MANGLING, TYPENAME)
+#define STANDARD_PROTOCOL_Enum(MANGLING, TYPENAME)
+#define STANDARD_PROTOCOL_Class(MANGLING, TYPENAME)
+#define STANDARD_TYPE(KIND, MANGLING, TYPENAME)                               \
+  STANDARD_PROTOCOL_##KIND(MANGLING, TYPENAME)
+#define STANDARD_TYPE_CONCURRENCY(KIND, MANGLING, TYPENAME)
+#if !SWIFT_OBJC_INTEROP
+# define OBJC_INTEROP_STANDARD_TYPE(KIND, MANGLING, TYPENAME)
+#endif
+#include "swift/Demangling/StandardTypesMangling.def"
+#endif
+  return -1;
+}
+
+/// Makes the metadata of the existential type of the protocols `protocols`,
+/// which are ProtocolDescriptorRefs, and of the class `superclass`, if it is not 0,
+/// as `createProtocolCompositionType` does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getProtocolComposition(const uintptr_t *protocols,
+                                          size_t count, uintptr_t superclass,
+                                          bool classBound, uintptr_t *result) {
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltProtocolDecl, 8> decls;
+  for (size_t i = 0; i < count; ++i)
+    decls.push_back(DecodedMetadataBuilder::BuiltProtocolDecl(protocols[i]));
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createProtocolCompositionType(
+      decls,
+      DecodedMetadataBuilder::BuiltType(
+          reinterpret_cast<const Metadata *>(superclass)),
+      classBound);
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
 /// Makes the metadata of the metatype of the type with the metadata `instance`.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getMetatype(const Metadata *instance, uintptr_t *result) {
