@@ -95,6 +95,17 @@ private func getProtocolComposition(
   _ classBound: Bool, _ result: UnsafeMutablePointer<MetadataPointer?>
 ) -> Int
 
+@_silgen_name("_swift_rt_getFunction")
+private func getFunction(
+  _ parameters: UnsafePointer<MetadataPointer>?, _ count: Int, _ result: MetadataPointer,
+  _ options: UInt32, _ resultPointer: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getBuiltin")
+private func getBuiltin(
+  _ mangling: UnsafePointer<UInt8>, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
 @_silgen_name("_swift_rt_getMetatype")
 private func getMetatype(
   _ instance: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
@@ -146,7 +157,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     of protocols: [ProtocolPointer], superclass: MetadataPointer?, classBound: Bool
   ) -> MetadataPointer? {
     var result: MetadataPointer? = nil
-    let status = unsafe protocols.withUnsafeBufferPointer { buffer in
+    let status = protocols.withUnsafeBufferPointer { buffer in
       unsafe getProtocolComposition(buffer.baseAddress, buffer.count, superclass, classBound, &result)
     }
     return status == 0 ? result : nil
@@ -231,6 +242,99 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     _ instance: BuiltValue, representation: _Demangler.MetatypeRepr
   ) -> BuiltValue? {
     return existentialMetatype(instance)
+  }
+
+  /// A builtin type, which the runtime finds by its mangled name
+  private func builtin(mangledAs name: StaticString) -> BuiltValue? {
+    var result: MetadataPointer? = nil
+    guard unsafe getBuiltin(name.utf8Start, name.utf8CodeUnitCount, &result) == 0, let result
+    else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func builtin(_ kind: _Demangler.BuiltinKind) -> BuiltValue? {
+    switch kind {
+      case .bridgeObject: return builtin(mangledAs: "Bb")
+      case .unsafeValueBuffer: return builtin(mangledAs: "BB")
+      case .rawUnsafeContinuation: return builtin(mangledAs: "Bc")
+      case .defaultActorStorage: return builtin(mangledAs: "BD")
+      case .executor: return builtin(mangledAs: "Be")
+      case .nonDefaultDistributedActorStorage: return builtin(mangledAs: "Bd")
+      case .job: return builtin(mangledAs: "Bj")
+      case .unknownObject: return builtin(mangledAs: "BO")
+      case .nativeObject: return builtin(mangledAs: "Bo")
+      case .rawPointer: return builtin(mangledAs: "Bp")
+      case .word: return builtin(mangledAs: "Bw")
+      default: return nil
+    }
+  }
+
+  mutating func builtinInteger(bits: Int) -> BuiltValue? {
+    switch bits {
+      case 1: return builtin(mangledAs: "Bi1_")
+      case 7: return builtin(mangledAs: "Bi7_")
+      case 8: return builtin(mangledAs: "Bi8_")
+      case 16: return builtin(mangledAs: "Bi16_")
+      case 32: return builtin(mangledAs: "Bi32_")
+      case 63: return builtin(mangledAs: "Bi63_")
+      case 64: return builtin(mangledAs: "Bi64_")
+      case 128: return builtin(mangledAs: "Bi128_")
+      case 256: return builtin(mangledAs: "Bi256_")
+      case 512: return builtin(mangledAs: "Bi512_")
+      default: return nil
+    }
+  }
+
+  mutating func builtinFloat(bits: Int) -> BuiltValue? {
+    switch bits {
+      case 16: return builtin(mangledAs: "Bf16_")
+      case 32: return builtin(mangledAs: "Bf32_")
+      case 64: return builtin(mangledAs: "Bf64_")
+      case 80: return builtin(mangledAs: "Bf80_")
+      case 128: return builtin(mangledAs: "Bf128_")
+      default: return nil
+    }
+  }
+
+  /// A function type that is escaping, has no more than the attributes async, throws and Sendable,
+  /// and has parameters that have nothing but their types, up to 16 of them
+  mutating func function(
+    _ signature: borrowing _Demangler.FunctionSignature<BuiltValue>
+  ) -> BuiltValue? {
+    let count = signature.parameters.count
+    guard count <= 16, signature.yields == nil else { return nil }
+    let attributes = signature.attributes
+    guard attributes.differentiable == nil, attributes.isolation == nil,
+      attributes.sendingResult == nil
+    else { return nil }
+    var options: UInt32 = 0
+    if attributes.async == true { options |= 1 }
+    switch attributes.throws {
+      case .none: break
+      case .some(.untyped): options |= 2
+      case .some(.typed): return nil
+    }
+    if attributes.sendable == true { options |= 4 }
+    guard let resultType = type(of: signature.result) else { return nil }
+    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
+    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
+    var i = 0
+    while i < count {
+      guard signature.parameters[i].noDerivative == nil,
+        signature.parameters[i].convention == nil, signature.parameters[i].isolated == nil,
+        signature.parameters[i].sending == nil, signature.parameters[i].compileTimeLiteral == nil,
+        signature.parameters[i].compileTimeConstant == nil, signature.parameters[i].variadic == nil
+      else { return nil }
+      guard let element = type(of: signature.parameters[i].type) else { return nil }
+      types[i] = element
+      i += 1
+    }
+    var result: MetadataPointer? = nil
+    let status = unsafe types.span.withUnsafeBufferPointer { types in
+      unsafe getFunction(types.baseAddress, count, resultType, options, &result)
+    }
+    guard status == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
   /// A tuple, of at most 16 elements

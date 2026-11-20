@@ -2890,6 +2890,60 @@ intptr_t _swift_rt_getProtocolComposition(const uintptr_t *protocols,
   return 0;
 }
 
+/// Makes the metadata of an escaping function type of the parameter types `params`,
+/// which have no flags, and the result type `resultType`.  The bits of `options` say
+/// if it is async (1), throws (2) or is Sendable (4).  This is what `createFunctionType`
+/// makes of a function type that has only those, as TypeDecoder asks for it.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getFunction(const uintptr_t *params, size_t count,
+                               uintptr_t resultType, uint32_t options,
+                               uintptr_t *result) {
+  llvm::SmallVector<Demangle::FunctionParam<DecodedMetadataBuilder::BuiltType>, 8>
+      builtParams;
+  for (size_t i = 0; i < count; ++i)
+    builtParams.push_back(Demangle::FunctionParam<DecodedMetadataBuilder::BuiltType>(
+        DecodedMetadataBuilder::BuiltType(
+            reinterpret_cast<const Metadata *>(params[i]))));
+  FunctionTypeFlags flags;
+  flags = flags.withNumParameters(count)
+              .withParameterFlags(false)
+              .withEscaping(true)
+              .withAsync(options & 1)
+              .withThrows(options & 2)
+              .withSendable(options & 4)
+              .withDifferentiable(false);
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createFunctionType(
+      builtParams,
+      DecodedMetadataBuilder::BuiltType(
+          reinterpret_cast<const Metadata *>(resultType)),
+      flags, ExtendedFunctionTypeFlags(), FunctionMetadataDifferentiabilityKind(),
+      DecodedMetadataBuilder::BuiltType(), DecodedMetadataBuilder::BuiltType());
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// Makes the metadata of the builtin type that has the mangled name `mangling`, as
+/// `createBuiltinType` does, or says -1.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getBuiltin(const char *mangling, size_t length,
+                              uintptr_t *result) {
+  StackAllocatedDemangler<512> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createBuiltinType(StringRef(), StringRef(mangling, length));
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
 /// Makes the metadata of the metatype of the type with the metadata `instance`.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getMetatype(const Metadata *instance, uintptr_t *result) {

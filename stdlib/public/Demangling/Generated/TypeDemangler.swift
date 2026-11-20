@@ -507,6 +507,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func unit_type_26(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     var result = o1
     result.kind = .type_
+    result.listCount = -1
     result.flags |= 128
     return result
   }
