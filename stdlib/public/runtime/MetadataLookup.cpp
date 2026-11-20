@@ -2784,6 +2784,45 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   return 0;
 }
 
+/// A label of a tuple element, which is empty if its length is 0
+struct GeneratedLookupLabel {
+  const char *start;
+  size_t length;
+};
+
+/// Makes the metadata of a tuple type of the metadata `elements`, which has
+/// labels, some of which can be empty, as `createTupleType` does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getTuple(const uintptr_t *elements,
+                            const GeneratedLookupLabel *labels, size_t count,
+                            uintptr_t *result) {
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> builtElements;
+  llvm::SmallVector<StringRef, 8> builtLabels;
+  for (size_t i = 0; i < count; ++i) {
+    builtElements.push_back(DecodedMetadataBuilder::BuiltType(
+        reinterpret_cast<const Metadata *>(elements[i])));
+    builtLabels.push_back(StringRef(labels[i].start, labels[i].length));
+  }
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createTupleType(builtElements, builtLabels);
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// Makes the metadata of the metatype of the type with the metadata `instance`.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getMetatype(const Metadata *instance, uintptr_t *result) {
+  if (!instance)
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(swift_getMetatypeMetadata(instance));
+  return 0;
+}
+
 /// Makes the metadata of the existential metatype of the existential type
 /// `instance`, which is -1 if it is not one, as for `createExistentialMetatypeType`.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL

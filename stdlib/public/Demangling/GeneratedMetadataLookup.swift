@@ -17,20 +17,52 @@
 // from `swift_getTypeByMangledName`, and does what it did before for a name
 // that this can't do.
 
-// What the runtime has for the builder to call, in `MetadataLookup.cpp` and `Metadata.cpp`.
-// The first two make the value that they return, as the bits of a `UInt`, and say with 0 that
-// they did, and with -1 that the C++ lookup has to look the name up.
+/// A pointer to the metadata of a type.  Nothing here reads what it points to: it is
+/// passed to the runtime, which made it, and given back as the result.
+@unsafe
+private struct MetadataPointer: BitwiseCopyable {
+  let rawValue: UnsafeRawPointer
+
+  init(_ rawValue: UnsafeRawPointer) {
+    unsafe self.rawValue = rawValue
+  }
+
+  /// The metadata of a type that the standard library has
+  init(of type: Any.Type) {
+    unsafe self.rawValue = unsafeBitCast(type, to: UnsafeRawPointer.self)
+  }
+}
+
+// What the runtime has for the builder to call, in `MetadataLookup.cpp`.  Each makes the
+// metadata, and puts it in `result`, and says with 0 that it did, and with -1 that the C++
+// lookup has to look the name up.
 
 @_silgen_name("_swift_rt_getMetadataForDescriptorRef")
 private func getMetadataForDescriptorRef(
-  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<UInt>
+  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getMetatype")
+private func getMetatype(
+  _ instance: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
 ) -> Int
 
 @_silgen_name("_swift_rt_getExistentialMetatype")
-private func getExistentialMetatype(_ instance: UInt, _ result: UnsafeMutablePointer<UInt>) -> Int
+private func getExistentialMetatype(
+  _ instance: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
 
-@_silgen_name("swift_getMetatypeMetadata")
-private func getMetatypeMetadata(_ instance: UInt) -> UInt
+/// A label of an element of a tuple, in the layout that `_swift_rt_getTuple` reads
+private struct LabelReference {
+  var start: UnsafePointer<UInt8>?
+  var length: Int
+}
+
+@_silgen_name("_swift_rt_getTuple")
+private func getTuple(
+  _ elements: UnsafePointer<MetadataPointer>?, _ labels: UnsafePointer<LabelReference>?,
+  _ count: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
 
 /// What `_swift_generatedGetTypeByMangledName` returns if it made the metadata
 private let found = 0
@@ -38,64 +70,95 @@ private let found = 0
 /// What it returns if the C++ runtime has to look the name up
 private let unsupported = -1
 
-/// Makes the address of the metadata of a type, as the bits of a `UInt`, from what the
-/// demangler reads.  A builder method that it doesn't have returns `nil`, which makes the
-/// demangler stop, and the name be looked up by the C++ runtime.
+/// Makes the metadata of a type from what the demangler reads.  A builder method that it doesn't
+/// have returns `nil`, which makes the demangler stop, and the name be looked up by the C++
+/// runtime.
 @available(SwiftStdlib 6.4, *)
 private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
-  typealias Value = UInt
+  typealias Value = MetadataPointer
   typealias Address = UInt
 
-  func other() -> UInt? { return nil }
+  func other() -> MetadataPointer? { return nil }
 
   /// A type that a descriptor of a nominal type refers to, which has no generic arguments.  The
   /// address is the descriptor, or the pointer to it, which the name has an offset to.
-  mutating func nominalFromDescriptor(address: UInt, indirect: Bool) -> UInt? {
-    var result: UInt = 0
+  mutating func nominalFromDescriptor(address: UInt, indirect: Bool) -> MetadataPointer? {
+    var result: MetadataPointer? = nil
     guard unsafe getMetadataForDescriptorRef(address, indirect, &result) == 0 else { return nil }
     return result
   }
 
-  mutating func metatype(_ instance: UInt) -> UInt? {
-    return unsafe getMetatypeMetadata(instance)
+  mutating func metatype(_ instance: MetadataPointer) -> MetadataPointer? {
+    var result: MetadataPointer? = nil
+    guard unsafe getMetatype(instance, &result) == 0 else { return nil }
+    return result
   }
 
-  mutating func metatype(_ instance: UInt, representation: _Demangler.MetatypeRepr) -> UInt? {
+  mutating func metatype(
+    _ instance: MetadataPointer, representation: _Demangler.MetatypeRepr
+  ) -> MetadataPointer? {
     // The runtime makes the same metadata whatever the representation is
-    return unsafe getMetatypeMetadata(instance)
+    return metatype(instance)
   }
 
-  mutating func existentialMetatype(_ instance: UInt) -> UInt? {
-    var result: UInt = 0
+  mutating func existentialMetatype(_ instance: MetadataPointer) -> MetadataPointer? {
+    var result: MetadataPointer? = nil
     guard unsafe getExistentialMetatype(instance, &result) == 0 else { return nil }
     return result
   }
 
   mutating func existentialMetatype(
-    _ instance: UInt, representation: _Demangler.MetatypeRepr
-  ) -> UInt? {
-    var result: UInt = 0
-    guard unsafe getExistentialMetatype(instance, &result) == 0 else { return nil }
-    return result
+    _ instance: MetadataPointer, representation: _Demangler.MetatypeRepr
+  ) -> MetadataPointer? {
+    return existentialMetatype(instance)
+  }
+
+  /// A tuple, of at most 16 elements
+  mutating func tuple(
+    _ elements: borrowing _Demangler.List<_Demangler.Parameter<MetadataPointer>>
+  ) -> MetadataPointer? {
+    let count = elements.count
+    guard count <= 16 else { return nil }
+    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
+    var types = InlineArray<16, MetadataPointer>(repeating: MetadataPointer(none))
+    var labels = InlineArray<16, LabelReference>(repeating: LabelReference(start: nil, length: 0))
+    var i = 0
+    while i < count {
+      // A variadic element is an error for the C++ lookup, which says so
+      if elements[i].variadic == true { return nil }
+      types[i] = elements[i].type
+      switch elements[i].label {
+        case .some(let name):
+          name.span.withUnsafeBufferPointer { bytes in
+            labels[i] = LabelReference(start: bytes.baseAddress, length: bytes.count)
+          }
+        case .none:
+          break
+      }
+      i += 1
+    }
+    var result: MetadataPointer? = nil
+    let status = unsafe types.span.withUnsafeBufferPointer { types in
+      labels.span.withUnsafeBufferPointer { labels in
+        unsafe getTuple(types.baseAddress, labels.baseAddress, count, &result)
+      }
+    }
+    return status == 0 ? result : nil
   }
 
   /// The metadata of the types of the standard library that have no generic parameters
-  mutating func knownType(_ kind: _Demangler.KnownTypeKind) -> UInt? {
+  mutating func knownType(_ kind: _Demangler.KnownTypeKind) -> MetadataPointer? {
     switch kind {
-      case .int: return metadata(of: Int.self)
-      case .uInt: return metadata(of: UInt.self)
-      case .bool: return metadata(of: Bool.self)
-      case .double: return metadata(of: Double.self)
-      case .float: return metadata(of: Float.self)
-      case .string: return metadata(of: String.self)
-      case .substring: return metadata(of: Substring.self)
-      case .character: return metadata(of: Character.self)
+      case .int: return MetadataPointer(of: Int.self)
+      case .uInt: return MetadataPointer(of: UInt.self)
+      case .bool: return MetadataPointer(of: Bool.self)
+      case .double: return MetadataPointer(of: Double.self)
+      case .float: return MetadataPointer(of: Float.self)
+      case .string: return MetadataPointer(of: String.self)
+      case .substring: return MetadataPointer(of: Substring.self)
+      case .character: return MetadataPointer(of: Character.self)
       default: return nil
     }
-  }
-
-  private func metadata(of type: Any.Type) -> UInt {
-    return unsafe unsafeBitCast(type, to: UInt.self)
   }
 }
 
@@ -120,7 +183,7 @@ internal func _swift_generatedGetTypeByMangledName(
   do throws(_Demangler.DemangleError) {
     let metadata = unsafe try _Demangler.demangleType(
       bytes.span, at: UInt(bitPattern: name), memory: _Demangler.LocalMemory(), builder: &builder)
-    unsafe result.pointee = metadata
+    unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
     return found
   } catch {
     return unsupported
