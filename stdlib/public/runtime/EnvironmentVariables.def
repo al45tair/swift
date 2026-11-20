@@ -108,6 +108,12 @@ VARIABLE(SWIFT_DEBUG_GENERATED_METADATA_LOOKUP, uint8, 1,
          "stops if they find different metadata, and 3 does that and says at "
          "exit how many names the generated one found.")
 
+VARIABLE(SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG, string, "",
+         "A file to add a line to for each name that the generated metadata "
+         "lookup leaves to the C++ one, with the mode of the lookup at 3 or "
+         "more: why, as 0 for what the builder doesn't make and 1 for what the "
+         "demangler can't read, and the bytes of the name in hex.")
+
 VARIABLE(SWIFT_DEBUG_ENABLE_LIB_PRESPECIALIZED_METADATA, boolean, true,
          "Enable use of metadata in prespecializations library.")
 

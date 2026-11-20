@@ -123,8 +123,12 @@ private func getTuple(
 /// What `_swift_generatedGetTypeByMangledName` returns if it made the metadata
 private let found = 0
 
-/// What it returns if the C++ runtime has to look the name up
+/// What it returns if the C++ runtime has to look the name up because the builder doesn't make
+/// something in it
 private let unsupported = -1
+
+/// What it returns if the C++ runtime has to look the name up because the demangler can't read it
+private let unreadable = -2
 
 /// Makes the metadata of a type from what the demangler reads.  A builder method that it doesn't
 /// have returns `nil`, which makes the demangler stop, and the name be looked up by the C++
@@ -423,8 +427,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 /// in `result`, if it can.  It has the Swift calling convention, and `MetadataLookup.cpp` declares it
 /// with `SWIFT_CC(swift)`.
 ///
-/// - Returns: 0 if it made the metadata, and -1 if the C++ runtime has to do it, which it is for
-///   every name that has anything this doesn't make yet, or has anything wrong with it.
+/// - Returns: 0 if it made the metadata, -1 if the C++ runtime has to do it because the name has
+///   something that the builder doesn't make yet, and -2 if it has to because the name can't be read.
 @available(SwiftStdlib 6.4, *)
 @_silgen_name("_swift_generatedGetTypeByMangledName")
 @usableFromInline
@@ -445,6 +449,9 @@ internal func _swift_generatedGetTypeByMangledName(
     unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
     return found
   } catch {
-    return unsupported
+    switch error {
+      case .builderFailed, .unsupported: return unsupported
+      default: return unreadable
+    }
   }
 }

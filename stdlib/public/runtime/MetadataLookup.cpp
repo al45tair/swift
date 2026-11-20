@@ -39,6 +39,8 @@
 #include "llvm/ADT/StringExtras.h"
 #include <atomic>
 #include <cctype>
+#include <fcntl.h>
+#include <unistd.h>
 #include <cstring>
 #include <functional>
 #include <list>
@@ -2942,6 +2944,28 @@ static void reportGeneratedLookup() {
           (unsigned long long)generatedLookupSkipped.load());
 }
 
+/// Adds a line for a name that the generated lookup left to the C++ one to the
+/// file that SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG names, if it does:
+/// the reason, which is 0 if the builder doesn't make something in it and 1 if
+/// the demangler can't read it, and the bytes of the name in hex.
+static void logSkippedGeneratedLookup(StringRef name, intptr_t status) {
+  const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG();
+  if (!path || !*path)
+    return;
+  int fd = ::open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
+  if (fd < 0)
+    return;
+  std::string line = status == -2 ? "1 " : "0 ";
+  static const char digits[] = "0123456789abcdef";
+  for (unsigned char byte : name) {
+    line += digits[byte >> 4];
+    line += digits[byte & 15];
+  }
+  line += '\n';
+  (void)::write(fd, line.data(), line.size());
+  ::close(fd);
+}
+
 static void countGeneratedLookup(bool found) {
   static bool registered = (atexit(reportGeneratedLookup), true);
   (void)registered;
@@ -3008,11 +3032,15 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
     if (mode) {
       uintptr_t generated = 0;
       generatedLookupIsRunning = true;
-      bool found = _swift_generatedGetTypeByMangledName(
-                       typeName.data(), typeName.size(), &generated) == 0;
+      intptr_t status = _swift_generatedGetTypeByMangledName(
+          typeName.data(), typeName.size(), &generated);
+      bool found = status == 0;
       generatedLookupIsRunning = false;
-      if (mode >= 3)
+      if (mode >= 3) {
         countGeneratedLookup(found);
+        if (!found)
+          logSkippedGeneratedLookup(typeName, status);
+      }
       if (found) {
         auto *metadata = reinterpret_cast<const Metadata *>(generated);
         TypeInfo info{swift_checkMetadataState(request, metadata),
