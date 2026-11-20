@@ -3012,6 +3012,27 @@ intptr_t _swift_rt_getDependentMember(const Metadata *base, uintptr_t protocol,
   return 0;
 }
 
+/// The descriptor of one of the types of the concurrency library that have
+/// short manglings, in the order of `StandardTypesMangling.def`, which is that
+/// of `KnownTypeKind2`.  It is only there once the library is loaded.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getConcurrencyDescriptor(intptr_t index, uintptr_t *result) {
+  if (!concurrencyDescriptors)
+    return -1;
+  const ContextDescriptor *descriptor = nullptr;
+  intptr_t position = 0;
+#define STANDARD_TYPE(KIND, MANGLING, TYPENAME)
+#define OBJC_INTEROP_STANDARD_TYPE(KIND, MANGLING, TYPENAME)
+#define STANDARD_TYPE_CONCURRENCY(KIND, MANGLING, TYPENAME)                    \
+  if (index == position++)                                                     \
+    descriptor = concurrencyDescriptors->TYPENAME;
+#include "swift/Demangling/StandardTypesMangling.def"
+  if (!descriptor)
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(descriptor);
+  return 0;
+}
+
 /// Makes a pack of metadata, as `createPackType` does.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getPack(const uintptr_t *elements, size_t count,
@@ -3172,6 +3193,132 @@ intptr_t _swift_rt_getFunction(const uintptr_t *params, size_t count,
           reinterpret_cast<const Metadata *>(resultType)),
       flags, ExtendedFunctionTypeFlags(), FunctionMetadataDifferentiabilityKind(),
       DecodedMetadataBuilder::BuiltType(), DecodedMetadataBuilder::BuiltType());
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// A parameter of a function type, for `_swift_rt_getFunctionFull`.  The bits
+/// of `flags` are 1 for inout, 2 for borrowing, 4 for consuming, 8 for
+/// no-derivative, 16 for isolated, 32 for sending, 64 for an autoclosure and
+/// 128 for variadic.
+struct GeneratedLookupParameter {
+  uintptr_t type;
+  uintptr_t flags;
+};
+
+/// What a function type is besides its parameters and result.  `convention` is
+/// 0 for Swift, 1 for a block, 2 for thin and 3 for C.  `differentiable` is 0
+/// for not, then 1 forward, 2 reverse, 3 normal and 4 linear.  The bits of
+/// `bits` are 1 throws, 2 async, 4 sendable, 8 escaping, 16 isolated(any), 32
+/// nonisolated(nonsending), 64 sending result, 128 typed throws, 256 called
+/// once and 512 called at most once.
+struct GeneratedLookupFunction {
+  uintptr_t result;
+  uintptr_t globalActor;
+  uintptr_t thrownError;
+  uint32_t convention;
+  uint32_t differentiable;
+  uint32_t bits;
+};
+
+/// Makes the metadata of a function type with all that it can have, as the
+/// type decoder does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getFunctionFull(const GeneratedLookupParameter *params,
+                                   size_t count,
+                                   const GeneratedLookupFunction *function,
+                                   uintptr_t *result) {
+  using BuiltType = DecodedMetadataBuilder::BuiltType;
+  llvm::SmallVector<Demangle::FunctionParam<BuiltType>, 8> builtParams;
+  bool hasParamFlags = false;
+  for (size_t i = 0; i < count; ++i) {
+    if (!params[i].type || (params[i].type & 1))
+      return -1;
+    Demangle::FunctionParam<BuiltType> param(
+        BuiltType(reinterpret_cast<const Metadata *>(params[i].type)));
+    auto flags = params[i].flags;
+    if (flags & 1)
+      param.setOwnership(ParameterOwnership::InOut);
+    if (flags & 2)
+      param.setOwnership(ParameterOwnership::Shared);
+    if (flags & 4)
+      param.setOwnership(ParameterOwnership::Owned);
+    if (flags & 8)
+      param.setNoDerivative();
+    if (flags & 16)
+      param.setIsolated();
+    if (flags & 32)
+      param.setSending();
+    if (flags & 64)
+      param.setAutoClosure();
+    if (flags & 128)
+      param.setVariadic();
+    if (flags)
+      hasParamFlags = true;
+    builtParams.push_back(param);
+  }
+
+  auto bits = function->bits;
+  FunctionTypeFlags flags;
+  ExtendedFunctionTypeFlags extFlags;
+  switch (function->convention) {
+  case 0: break;
+  case 1: flags = flags.withConvention(FunctionMetadataConvention::Block); break;
+  case 2: flags = flags.withConvention(FunctionMetadataConvention::Thin); break;
+  case 3:
+    flags = flags.withConvention(FunctionMetadataConvention::CFunctionPointer);
+    break;
+  default: return -1;
+  }
+  FunctionMetadataDifferentiabilityKind diffKind;
+  switch (function->differentiable) {
+  case 0: break;
+  case 1: diffKind = FunctionMetadataDifferentiabilityKind::Forward; break;
+  case 2: diffKind = FunctionMetadataDifferentiabilityKind::Reverse; break;
+  case 3: diffKind = FunctionMetadataDifferentiabilityKind::Normal; break;
+  case 4: diffKind = FunctionMetadataDifferentiabilityKind::Linear; break;
+  default: return -1;
+  }
+  if (bits & 16)
+    extFlags = extFlags.withIsolatedAny();
+  if (bits & 32)
+    extFlags = extFlags.withNonIsolatedCaller();
+  if (bits & 64)
+    extFlags = extFlags.withSendingResult();
+  if (bits & 128)
+    extFlags = extFlags.withTypedThrows(true);
+  flags = flags.withSendable(bits & 4)
+              .withAsync(bits & 2)
+              .withThrows(bits & 1)
+              .withDifferentiable(diffKind.isDifferentiable())
+              .withNumParameters(count)
+              .withParameterFlags(hasParamFlags)
+              .withEscaping(bits & 8);
+  if (bits & (256 | 512)) {
+    bool isOnce = bits & 256;
+    extFlags = extFlags.withExecutionSemantics(
+        isOnce ? FunctionMetadataExecutionSemantics::Once
+               : FunctionMetadataExecutionSemantics::AtMostOnce);
+    auto inverted = extFlags.getInvertedProtocols();
+    inverted.insert(InvertibleProtocolKind::Copyable);
+    if (isOnce)
+      inverted.insert(InvertibleProtocolKind::Deinitable);
+    extFlags = extFlags.withInvertedProtocols(inverted);
+  }
+  if (extFlags != ExtendedFunctionTypeFlags())
+    flags = flags.withExtendedFlags(true);
+
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createFunctionType(
+      builtParams, BuiltType(reinterpret_cast<const Metadata *>(function->result)),
+      flags, extFlags, diffKind,
+      BuiltType(reinterpret_cast<const Metadata *>(function->globalActor)),
+      BuiltType(reinterpret_cast<const Metadata *>(function->thrownError)));
   if (type.isError() || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
