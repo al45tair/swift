@@ -412,6 +412,9 @@ if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
     $<$<COMPILE_LANGUAGE:Swift>:-nostdimport>
     # The standard library is linked to this, and not the other way round
     "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-all-autolinking>"
+    # The demangler stops on a name that it can't read with a throw, which isn't what a handler
+    # for errors, or a debugger, should be told about
+    "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-will-throw>"
     "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-implicit-concurrency-module-import>"
     "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-Xfrontend -disable-implicit-string-processing-module-import>"
     "$<$<COMPILE_LANGUAGE:Swift>:SHELL:-enable-experimental-feature Lifetimes>"

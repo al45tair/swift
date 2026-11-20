@@ -53,18 +53,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 }
 
-/// Whether `name` is `Si`, `Su`, `Sb`, `Sd`, `Sf`, `SS`, `Ss` or `SJ`, which `MetadataBuilder` makes
-private func hasKnownType(_ name: UnsafePointer<CChar>, _ length: Int) -> Bool {
-  guard length == 2, unsafe name[0] == CChar(UInt8(ascii: "S")) else { return false }
-  switch unsafe UInt8(bitPattern: name[1]) {
-    case UInt8(ascii: "i"), UInt8(ascii: "u"), UInt8(ascii: "b"), UInt8(ascii: "d"),
-      UInt8(ascii: "f"), UInt8(ascii: "S"), UInt8(ascii: "s"), UInt8(ascii: "J"):
-      return true
-    default:
-      return false
-  }
-}
-
 /// Finds the metadata that `name`, which is `length` bytes, is the mangled name of, and puts it
 /// in `result`, if it can.  It has the Swift calling convention, and `MetadataLookup.cpp` declares it
 /// with `SWIFT_CC(swift)`.
@@ -80,10 +68,6 @@ internal func _swift_generatedGetTypeByMangledName(
   _ result: UnsafeMutablePointer<UInt>?
 ) -> Int {
   guard length > 0, let name = unsafe name, let result = unsafe result else { return unsupported }
-  // Only the names of the types that the builder makes are read, because a name that stops the
-  // demangler is an error that is thrown, and every `throw` tells the handler that is set
-  // by `_swift_setWillThrowHandler`, which a debugger or a test has, as if it were the program's
-  guard unsafe hasKnownType(name, length) else { return unsupported }
   let bytes = unsafe UnsafeBufferPointer(
     start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
   var builder = MetadataBuilder()
