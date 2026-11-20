@@ -1701,7 +1701,7 @@ void SILGenFunction::emitThrow(SILLocation loc, ManagedValue exnMV,
     bool isExistentialBox = exnMV.getType() == existentialBoxType;
 
     // If we are supposed to emit a call to swift_willThrow(Typed), do so now.
-    if (emitWillThrow) {
+    if (emitWillThrow && !getASTContext().LangOpts.DisableWillThrow) {
       ASTContext &ctx = SGM.getASTContext();
       if (isExistentialBox) {
         // Generate a call to the 'swift_willThrow' runtime function to allow the

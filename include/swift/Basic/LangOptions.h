@@ -305,6 +305,12 @@ namespace swift {
     /// Turn all throw sites into immediate traps.
     bool ThrowsAsTraps = false;
 
+    /// Don't call swift_willThrow or swift_willThrowTyped at throw sites, so
+    /// that a handler set with _swift_setWillThrowHandler, and a debugger's
+    /// breakpoint on errors, aren't told about errors that the module throws
+    /// and catches for itself.
+    bool DisableWillThrow = false;
+
     /// If set, inserts instrumentation useful for testing the debugger.
     bool DebuggerTestingTransform = false;
 

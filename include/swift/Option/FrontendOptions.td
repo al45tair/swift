@@ -1096,6 +1096,11 @@ def enable_throw_without_try : Flag<["-"], "enable-throw-without-try">,
 def throws_as_traps : Flag<["-"], "throws-as-traps">,
   HelpText<"Turn all throw sites into immediate traps">;
 
+def disable_will_throw : Flag<["-"], "disable-will-throw">,
+  HelpText<"Don't call swift_willThrow at throw sites, so that error handlers and "
+           "debugger breakpoints aren't told about errors that the module "
+           "throws and catches for itself">;
+
 def import_module : Separate<["-"], "import-module">,
   HelpText<"Implicitly import the specified module">;
 

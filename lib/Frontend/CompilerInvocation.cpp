@@ -1369,6 +1369,8 @@ static bool ParseLangArgs(LangOptions &Opts, ArgList &Args,
 
   Opts.ThrowsAsTraps |= Args.hasArg(OPT_throws_as_traps);
 
+  Opts.DisableWillThrow |= Args.hasArg(OPT_disable_will_throw);
+
   if (auto A = Args.getLastArg(OPT_enable_objc_attr_requires_foundation_module,
                                OPT_disable_objc_attr_requires_foundation_module)) {
     Opts.EnableObjCAttrRequiresFoundation
