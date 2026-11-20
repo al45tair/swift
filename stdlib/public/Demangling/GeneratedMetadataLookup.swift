@@ -272,42 +272,38 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   /// The metadata of a generic type, from its descriptor and arguments
-  private func bound(descriptor: BuiltValue, arguments: [BuiltValue]) -> BuiltValue? {
-    guard descriptor.kind == .descriptor, arguments.count <= 16 else { return nil }
-    var converted: [GenericArgument] = []
-    for argument in arguments {
-      switch argument.kind {
-        case .integer: converted.append(GenericArgument(word: argument.word, kind: 1))
-        case .parameter: converted.append(GenericArgument(word: argument.word, kind: 2))
-        case .descriptor: return nil
-        case .type, .protocol:
-          guard let metadata = type(of: argument) else { return nil }
-          converted.append(GenericArgument(
-            word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0))
+  private func bound(
+    descriptor: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
+  ) -> BuiltValue? {
+    let count = arguments.count
+    guard descriptor.kind == .descriptor, count <= 16 else { return nil }
+    return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: 16) { converted in
+      var i = 0
+      while i < count {
+        let argument = arguments[i]
+        switch argument.kind {
+          case .integer: unsafe converted[i] = GenericArgument(word: argument.word, kind: 1)
+          case .parameter: unsafe converted[i] = GenericArgument(word: argument.word, kind: 2)
+          case .descriptor: return nil
+          case .type, .protocol:
+            guard let metadata = type(of: argument) else { return nil }
+            unsafe converted[i] = GenericArgument(
+              word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0)
+        }
+        i += 1
       }
+      var result: MetadataPointer? = nil
+      guard unsafe getBoundGeneric(descriptor.word, converted.baseAddress, count, &result) == 0,
+        let result
+      else { return nil }
+      return BuiltValue(result)
     }
-    var result: MetadataPointer? = nil
-    let status = converted.withUnsafeBufferPointer { buffer in
-      unsafe getBoundGeneric(descriptor.word, buffer.baseAddress, buffer.count, &result)
-    }
-    guard status == 0, let result else { return nil }
-    return BuiltValue(result)
-  }
-
-  private func values(of list: borrowing _Demangler.List<BuiltValue>) -> [BuiltValue] {
-    var values: [BuiltValue] = []
-    var i = 0
-    while i < list.count {
-      values.append(list[i])
-      i += 1
-    }
-    return values
   }
 
   mutating func boundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
-    return bound(descriptor: base, arguments: values(of: arguments))
+    return bound(descriptor: base, arguments: arguments)
   }
 
   /// The arguments of every level are given to the descriptor together, as the C++ lookup does
@@ -315,7 +311,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   mutating func nestedBoundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>
   ) -> BuiltValue? {
-    return bound(descriptor: base, arguments: values(of: arguments.arguments))
+    return bound(descriptor: base, arguments: arguments.arguments)
   }
 
   /// The descriptor of a generic type of the standard library, which the metadata of one of

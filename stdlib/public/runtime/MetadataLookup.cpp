@@ -2794,6 +2794,10 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   return 0;
 }
 
+/// Whether this thread is in the generated lookup, so that what the Swift code
+/// asks for by name is looked up by the C++ lookup.
+static thread_local bool generatedLookupIsRunning = false;
+
 /// A generic argument, which is metadata or an integer, and which is the
 /// substitution of a generic parameter if it is a parameter, as that is either.
 struct GeneratedLookupArgument {
@@ -2843,8 +2847,13 @@ intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
     built.push_back(DecodedMetadataBuilder::BuiltType(
         reinterpret_cast<const void *>(arguments[i].word)));
   }
+  // Checking the requirements looks up types by name, which the generated
+  // lookup can do, as that isn't the Swift code asking for itself
+  bool wasRunning = generatedLookupIsRunning;
+  generatedLookupIsRunning = false;
   auto type = builder.createBoundGenericType(decl, built,
                                              DecodedMetadataBuilder::BuiltType());
+  generatedLookupIsRunning = wasRunning;
   if (type.isError() || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
@@ -3103,7 +3112,6 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
     // The Swift code asks for the metadata of some types, such as the existential type of a
     // protocol, which are found by their mangled names, and so by this function.  Those are
     // looked up by the C++ lookup, so that this doesn't ask itself.
-    static thread_local bool generatedLookupIsRunning = false;
     auto mode = generatedLookupIsRunning
                     ? 0
                     : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();

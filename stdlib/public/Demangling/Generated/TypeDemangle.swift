@@ -28,8 +28,6 @@ extension _Demangler {
     memory: Memory,
     builder: inout Builder
   ) throws(DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
-    var valueStorage = InlineArray<256, Builder.Value>(uninitialized: ())
-    var scratchValueStorage = InlineArray<128, Builder.Value>(uninitialized: ())
     var rawStorage = InlineArray<512, UInt64>(uninitialized: ())
     var stackStorage = InlineArray<128, Entry>(uninitialized: ())
     var tableStorage = InlineArray<128, Entry>(uninitialized: ())
@@ -41,15 +39,13 @@ extension _Demangler {
     var wordStorage = InlineArray<52, Int32>(uninitialized: ())
     var byteStorage = InlineArray<512, UInt8>(uninitialized: ())
     do {
-      return try withUnsafeMutablePointer(to: &valueStorage) { (valuePointer) throws(DemangleError) in
-        try withUnsafeMutablePointer(to: &scratchValueStorage) { (scratchPointer) throws(DemangleError) in
+      // The values are made in place, as `InlineArray` would copy them out of a buffer
+      return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: 256) { (values) throws(DemangleError) in
+        try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: 128) { (valueScratch) throws(DemangleError) in
           try withUnsafeMutablePointer(to: &rawStorage) { (rawPointer) throws(DemangleError) in
             unsafe try attempt(
               name, base: base, memory: memory, builder: &builder,
-              values: UnsafeMutableBufferPointer(
-                start: UnsafeMutableRawPointer(valuePointer).assumingMemoryBound(to: Builder.Value.self), count: 256),
-              valueScratch: UnsafeMutableBufferPointer(
-                start: UnsafeMutableRawPointer(scratchPointer).assumingMemoryBound(to: Builder.Value.self), count: 128),
+              values: values, valueScratch: valueScratch,
               rawScratch: UnsafeMutableBufferPointer(
                 start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 512),
               stack: stackStorage.mutableSpan, table: tableStorage.mutableSpan,
