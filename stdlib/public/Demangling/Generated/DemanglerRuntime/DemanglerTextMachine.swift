@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// The part of a demangler that makes text which doesn't depend on the grammar: how the text
   /// that was made is written out, and the tokens that stand for text.
@@ -9,7 +9,7 @@ extension _Demangler {
   }
 }
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// Whether the text of a node starts with `other`: the bytes of `other` are all in it, in order,
   /// as far as it goes.  `offset` is how many of them it has been found to have.

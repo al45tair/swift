@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// What an entry on the stack of a demangler is of: the rule of the grammar that made it, or a
   /// marker that a production uses to tell what comes next.

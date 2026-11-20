@@ -37,6 +37,7 @@
 #include "llvm/ADT/PointerIntPair.h"
 #include "llvm/ADT/PointerUnion.h"
 #include "llvm/ADT/StringExtras.h"
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <functional>
@@ -2743,6 +2744,34 @@ swift_getTypeByMangledNodeImpl(MetadataRequest request, Demangler &demangler,
                   builder.getReferenceOwnership()};
 }
 
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+// Finds the metadata of the type that `name` is the mangled name of, with the
+// type demangler that is generated from the grammar of the mangling, which is
+// written in Swift, in `GeneratedMetadataLookup.swift`.  It returns 0 if it
+// found it, and -1 if this has to look the name up.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedGetTypeByMangledName(const char *name, size_t length,
+                                             uintptr_t *result);
+
+// How many names the generated lookup found and how many it left to the C++
+// lookup, which is said at exit if the mode is 3
+static std::atomic<uint64_t> generatedLookupFound{0};
+static std::atomic<uint64_t> generatedLookupSkipped{0};
+
+static void reportGeneratedLookup() {
+  fprintf(stderr,
+          "generated metadata lookup: %llu found, %llu left to the C++ lookup\n",
+          (unsigned long long)generatedLookupFound.load(),
+          (unsigned long long)generatedLookupSkipped.load());
+}
+
+static void countGeneratedLookup(bool found) {
+  static bool registered = (atexit(reportGeneratedLookup), true);
+  (void)registered;
+  (found ? generatedLookupFound : generatedLookupSkipped)++;
+}
+#endif
+
 SWIFT_CC(swift)
 static TypeLookupErrorOr<TypeInfo>
 swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
@@ -2788,6 +2817,43 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
 
     node = classNode;
   } else {
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+    // Try the generated demangler first, which makes the metadata from what it
+    // reads, and says if it can't, which is for most of what there is.
+    if (auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP()) {
+      uintptr_t generated = 0;
+      bool found = _swift_generatedGetTypeByMangledName(
+                       typeName.data(), typeName.size(), &generated) == 0;
+      if (mode >= 3)
+        countGeneratedLookup(found);
+      if (found) {
+        auto *metadata = reinterpret_cast<const Metadata *>(generated);
+        TypeInfo info{swift_checkMetadataState(request, metadata),
+                      TypeReferenceOwnership()};
+        if (mode >= 2) {
+          // Check it against the other, as a test
+          NodePointer other = demangler.demangleTypeRef(typeName);
+          auto expected =
+              other ? swift_getTypeByMangledNode(request, demangler, other,
+                                                 origArgumentVector,
+                                                 substGenericParam,
+                                                 substWitnessTable)
+                    : TypeLookupErrorOr<TypeInfo>(TypeInfo());
+          if (expected.isError() || !expected.getType() ||
+              expected.getType().getMetadata() != info.getMetadata()) {
+            swift::fatalError(
+                0, "generated metadata lookup of '%.*s' found %p, which "
+                   "the other found as %p\n",
+                (int)typeName.size(), typeName.data(),
+                (const void *)info.getMetadata(),
+                expected.isError() ? nullptr
+                                   : (const void *)expected.getType().getMetadata());
+          }
+        }
+        return info;
+      }
+    }
+#endif
     // Demangle the type name.
     node = demangler.demangleTypeRef(typeName);
     if (!node) {

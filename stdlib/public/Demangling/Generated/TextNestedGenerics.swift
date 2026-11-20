@@ -5,7 +5,7 @@
 // taken apart and put together again.
 
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// Whether a node is the text `.`
   private func isDot(_ id: Int32) -> Bool {

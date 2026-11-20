@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   // The flags have room for 32 marks, which keeps an entry at 16 bytes.  A grammar that has more
   // is built with `ENTRY_FLAGS_64`, which makes them 64 bits and an entry 24 bytes; `demangle-gen`

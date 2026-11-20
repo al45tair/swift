@@ -494,6 +494,10 @@ function(_add_target_variant_c_compile_flags)
     endif()
   endif()
 
+  if(SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP)
+    list(APPEND result "-DSWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP")
+  endif()
+
   if(SWIFT_STDLIB_SUPPORTS_BACKTRACE_REPORTING)
     list(APPEND result "-DSWIFT_STDLIB_SUPPORTS_BACKTRACE_REPORTING")
   endif()

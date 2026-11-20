@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// A piece of text
   struct Node: BitwiseCopyable {

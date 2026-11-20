@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// Where a demangler was, so that it can go back to it
   struct Saved {

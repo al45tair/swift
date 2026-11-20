@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// Why a name can't be demangled
   enum DemangleError: Error, Equatable, Sendable {

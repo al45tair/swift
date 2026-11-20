@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   // The reader for `impl-function-type`.
   //
@@ -54,7 +54,7 @@ extension _Demangler {
   }
 }
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// `I`, the letters that say what the function type is like, and `_`, with
   /// the types before the `I` that its parameters and results are

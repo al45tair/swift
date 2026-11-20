@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// The part of a stack-machine demangler that is the same however it is made from the grammar, and
   /// what it makes: text, or values that a builder makes.  The rest is code that `demangle-gen` writes,

@@ -148,6 +148,10 @@ option(SWIFT_STDLIB_GENERATED_DEMANGLER_FALLBACK
        "With the generated demangler, use the C++ demangler for the names that it can't make text of"
        TRUE)
 
+option(SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+       "Build stdlib so that the runtime finds the metadata of a type from its mangled name with the type demangler that is generated from the grammar of the mangling, written in Swift, before it uses the C++ one.  It needs SWIFT_STDLIB_USE_GENERATED_DEMANGLER"
+       FALSE)
+
 set(SWIFT_STDLIB_TRAP_FUNCTION "" CACHE STRING
   "Name of function to call instead of emitting a trap instruction in the stdlib")
 

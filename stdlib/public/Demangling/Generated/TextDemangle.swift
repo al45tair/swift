@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   // How a name is demangled into text: the machine is given room, the name is read, and the text is written.
 
@@ -68,7 +68,7 @@ extension _Demangler {
   }
 }
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
@@ -81,7 +81,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
 
 /// Demangles one name with the buffers that it is given, and says how long the
 /// result is.
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 private func attempt(
   _ name: Span<UInt8>,
   options: _Demangler.DemangleOptions,
@@ -118,7 +118,7 @@ private func attempt(
 
 /// Whether a name starts as a mangled name does: with `$s`, `$S`, `$e`, `_T0` or
 /// `@__swiftmacro_`, or is the async main entry point
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 private func hasManglingPrefix(_ name: Span<UInt8>) -> Bool {
   func starts(_ text: StaticString) -> Bool {
     let count = text.utf8CodeUnitCount
@@ -133,7 +133,7 @@ private func hasManglingPrefix(_ name: Span<UInt8>) -> Bool {
   return starts("$s") || starts("$S") || starts("$e") || starts("_T0")
     || starts("@__swiftmacro_") || starts("async_Main")
 }
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   /// Demangles `name`, which starts with `$s` or another prefix, into `output`, which should be empty.
   ///
@@ -221,7 +221,7 @@ extension _Demangler {
 }
 
 /// Another go at a name that needed more room, with room that is allocated
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 private func demangleWithMoreRoom(
   _ name: Span<UInt8>,
   options: _Demangler.DemangleOptions,

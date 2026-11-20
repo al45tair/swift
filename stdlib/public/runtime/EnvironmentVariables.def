@@ -100,6 +100,14 @@ VARIABLE(SWIFT_DEBUG_FAILED_TYPE_LOOKUP, boolean, true,
          "generated type lookup call, and when a type or protocol involved in "
          "the failed lookup is defined by more than one image.")
 
+VARIABLE(SWIFT_DEBUG_GENERATED_METADATA_LOOKUP, uint8, 1,
+         "How to find the metadata of a type from its mangled name if the "
+         "runtime is built with the generated type demangler: 0 uses only the "
+         "C++ one, 1 tries the generated one first, 2 also looks the "
+         "name up with the C++ one when the generated one finds it, and "
+         "stops if they find different metadata, and 3 does that and says at "
+         "exit how many names the generated one found.")
+
 VARIABLE(SWIFT_DEBUG_ENABLE_LIB_PRESPECIALIZED_METADATA, boolean, true,
          "Enable use of metadata in prespecializations library.")
 

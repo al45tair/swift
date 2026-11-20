@@ -47,7 +47,7 @@ private let failed = -1
 /// - Parameter written: Where to put how many bytes were written, if it isn't `NULL`.
 /// - Returns: How long the text is, which can be zero, and `-1` if the name isn't one that this
 ///   demangler makes text of.
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 @_silgen_name("_swift_generatedDemangleSymbol")
 @usableFromInline
 internal func _swift_generatedDemangleSymbol(

@@ -304,6 +304,12 @@ if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
   # What the C++ runtime calls to use it
   list(APPEND generated_demangler_sources
     "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift")
+  if(SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP)
+    list(APPEND generated_demangler_sources
+      "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMetadataLookup.swift")
+  endif()
+elseif(SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP)
+  message(FATAL_ERROR "SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP needs SwiftCore_ENABLE_GENERATED_DEMANGLER")
 endif()
 if(NOT SwiftCore_GROUP_INFO_JSON)
   set(SwiftCore_GROUP_INFO_JSON "${CMAKE_CURRENT_SOURCE_DIR}/GroupInfo.json")

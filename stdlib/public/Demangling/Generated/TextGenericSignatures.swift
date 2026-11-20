@@ -2,7 +2,7 @@
 // depends on the kinds that the grammar has.
 
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// `r`, a count of parameters for each depth, and `l`: read as the names of
   /// the parameters, with a comma between

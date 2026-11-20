@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler {
   // The reader for `function-signature-specialization`.
   //
@@ -45,7 +45,7 @@ extension _Demangler {
   }
 }
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// `T`, the arguments that were dropped, and then `g` or `B`, or `G` if
   /// `notReabstracted`

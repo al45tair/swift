@@ -1,4 +1,4 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension InlineArray where Element: BitwiseCopyable {
   /// An array that is not filled in.  It is for a buffer whose elements are all
   /// written before they are read, so it is quicker to leave it as it is.  In a

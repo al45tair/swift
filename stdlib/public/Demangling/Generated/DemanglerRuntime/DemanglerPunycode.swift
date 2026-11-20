@@ -2,7 +2,7 @@
 // delimiter and the letters A to J for the digits 0 to 9, which is decoded
 // into UTF-8.
 
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine {
   /// The character that a letter of an operator stands for
   private func operatorCharacter(_ letter: UInt8) -> UInt8 {

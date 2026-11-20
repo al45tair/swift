@@ -1,2 +1,2 @@
-@available(SwiftStdlib 6.2, *)
+@available(SwiftStdlib 6.4, *)
 enum _Demangler {}
