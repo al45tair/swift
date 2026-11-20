@@ -2745,6 +2745,58 @@ swift_getTypeByMangledNodeImpl(MetadataRequest request, Demangler &demangler,
 }
 
 #if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+// What the generated lookup, which is in Swift, needs from this file.  Each
+// returns 0 if it made what it says and -1 if the C++ lookup has to look
+// the name up, which is also what it does for every error, so that the C++
+// lookup says what was wrong.
+
+/// Makes the metadata of the type that a symbolic reference to its context
+/// descriptor refers to, with no generic arguments, which is what
+/// DecodedMetadataBuilder::createNominalType does for the same reference.
+/// `target` is the address that the reference's offset is relative to, plus
+/// the offset, which is the descriptor, or what points to it if `indirect`.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
+                                               uintptr_t *result) {
+  uintptr_t pointer = target;
+  if (indirect && pointer) {
+    // As resolveSymbolicReferenceOffset does it, which authenticates the pointer
+    ContextDescriptor *contextPtr =
+        *(const TargetSignedContextPointer<InProcess> *)pointer;
+    pointer = (uintptr_t)contextPtr;
+  }
+  if (!pointer)
+    return -1;
+  // Only a type, as `ResolveAsSymbolicReference` makes a type of what it is
+  auto *descriptor = dyn_cast<TypeContextDescriptor>(
+      reinterpret_cast<const ContextDescriptor *>(pointer));
+  if (!descriptor)
+    return -1;
+
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createNominalType(descriptor, DecodedMetadataBuilder::BuiltType());
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// Makes the metadata of the existential metatype of the existential type
+/// `instance`, which is -1 if it is not one, as for `createExistentialMetatypeType`.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getExistentialMetatype(const Metadata *instance,
+                                          uintptr_t *result) {
+  if (!instance || (instance->getKind() != MetadataKind::Existential &&
+                    instance->getKind() != MetadataKind::ExistentialMetatype))
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(
+      swift_getExistentialMetatypeMetadata(instance));
+  return 0;
+}
+
 // Finds the metadata of the type that `name` is the mangled name of, with the
 // type demangler that is generated from the grammar of the mangling, which is
 // written in Swift, in `GeneratedMetadataLookup.swift`.  It returns 0 if it

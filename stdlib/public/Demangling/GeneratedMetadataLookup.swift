@@ -17,6 +17,21 @@
 // from `swift_getTypeByMangledName`, and does what it did before for a name
 // that this can't do.
 
+// What the runtime has for the builder to call, in `MetadataLookup.cpp` and `Metadata.cpp`.
+// The first two make the value that they return, as the bits of a `UInt`, and say with 0 that
+// they did, and with -1 that the C++ lookup has to look the name up.
+
+@_silgen_name("_swift_rt_getMetadataForDescriptorRef")
+private func getMetadataForDescriptorRef(
+  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<UInt>
+) -> Int
+
+@_silgen_name("_swift_rt_getExistentialMetatype")
+private func getExistentialMetatype(_ instance: UInt, _ result: UnsafeMutablePointer<UInt>) -> Int
+
+@_silgen_name("swift_getMetatypeMetadata")
+private func getMetatypeMetadata(_ instance: UInt) -> UInt
+
 /// What `_swift_generatedGetTypeByMangledName` returns if it made the metadata
 private let found = 0
 
@@ -32,6 +47,37 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   typealias Address = UInt
 
   func other() -> UInt? { return nil }
+
+  /// A type that a descriptor of a nominal type refers to, which has no generic arguments.  The
+  /// address is the descriptor, or the pointer to it, which the name has an offset to.
+  mutating func nominalFromDescriptor(address: UInt, indirect: Bool) -> UInt? {
+    var result: UInt = 0
+    guard unsafe getMetadataForDescriptorRef(address, indirect, &result) == 0 else { return nil }
+    return result
+  }
+
+  mutating func metatype(_ instance: UInt) -> UInt? {
+    return unsafe getMetatypeMetadata(instance)
+  }
+
+  mutating func metatype(_ instance: UInt, representation: _Demangler.MetatypeRepr) -> UInt? {
+    // The runtime makes the same metadata whatever the representation is
+    return unsafe getMetatypeMetadata(instance)
+  }
+
+  mutating func existentialMetatype(_ instance: UInt) -> UInt? {
+    var result: UInt = 0
+    guard unsafe getExistentialMetatype(instance, &result) == 0 else { return nil }
+    return result
+  }
+
+  mutating func existentialMetatype(
+    _ instance: UInt, representation: _Demangler.MetatypeRepr
+  ) -> UInt? {
+    var result: UInt = 0
+    guard unsafe getExistentialMetatype(instance, &result) == 0 else { return nil }
+    return result
+  }
 
   /// The metadata of the types of the standard library that have no generic parameters
   mutating func knownType(_ kind: _Demangler.KnownTypeKind) -> UInt? {
