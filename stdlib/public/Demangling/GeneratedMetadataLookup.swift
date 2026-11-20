@@ -58,6 +58,8 @@ private struct BuiltValue: BitwiseCopyable {
     case descriptor
     case integer
     case parameter
+    case pack
+    case expansion
   }
 
   let word: UInt
@@ -86,6 +88,12 @@ private struct BuiltValue: BitwiseCopyable {
   init(parameter: UInt) {
     self.word = parameter
     self.kind = .parameter
+  }
+
+  /// A pack of the metadata of types, or what a `repeat each` of a pack is, which is the elements of it
+  init(pack: UInt, expansion: Bool) {
+    self.word = pack
+    self.kind = expansion ? .expansion : .pack
   }
 
   var protocolReference: ProtocolPointer? {
@@ -134,6 +142,16 @@ private func getTypeDescriptor(
 private func getDependentMember(
   _ base: MetadataPointer, _ protocolReference: ProtocolPointer,
   _ name: UnsafePointer<UInt8>?, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getPack")
+private func getPack(
+  _ elements: UnsafePointer<UInt>?, _ count: Int, _ result: UnsafeMutablePointer<UInt>
+) -> Int
+
+@_silgen_name("_swift_rt_getPackElements")
+private func getPackElements(
+  _ pack: UInt, _ elements: UnsafeMutablePointer<UInt>?, _ capacity: Int
 ) -> Int
 
 @_silgen_name("_swift_rt_substGenericParameter")
@@ -325,6 +343,43 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return genericParameter(depth: parameter.depth, index: parameter.index)
   }
 
+  /// A pack that is expanded is only made of the pack that is substituted for a parameter, which is what
+  /// `repeat each T` has, as the elements of it are what each lane of the pattern is.  A pattern that
+  /// has more has to be made once for each element, which is left to the C++ lookup.
+  mutating func packExpansion(pattern: BuiltValue, count: BuiltValue) -> BuiltValue? {
+    guard pattern.kind == .parameter, count.kind == .parameter, pattern.word == count.word,
+      pattern.word & 1 == 1
+    else { return nil }
+    return BuiltValue(pack: pattern.word, expansion: true)
+  }
+
+  /// A pack of some elements, in which the elements of a pack that is expanded are among them
+  mutating func pack(_ elements: borrowing _Demangler.List<BuiltValue>) -> BuiltValue? {
+    // The most that a pack that is made here has is what a tuple has, and the packs that are
+    // expanded are of as few
+    return withUnsafeTemporaryAllocation(of: UInt.self, capacity: 64) { words in
+      var total = 0
+      var i = 0
+      while i < elements.count {
+        let element = elements[i]
+        switch element.kind {
+          case .expansion:
+            let count = unsafe getPackElements(element.word, words.baseAddress.map { $0 + total }, 64 - total)
+            guard count >= 0 else { return nil }
+            total += count
+          default:
+            guard let metadata = type(of: element), total < 64 else { return nil }
+            unsafe words[total] = UInt(bitPattern: unsafe metadata.rawValue)
+            total += 1
+        }
+        i += 1
+      }
+      var result: UInt = 0
+      guard unsafe getPack(words.baseAddress, total, &result) == 0 else { return nil }
+      return BuiltValue(pack: result, expansion: false)
+    }
+  }
+
   mutating func integerType(_ value: Int) -> BuiltValue? {
     return BuiltValue(integer: value)
   }
@@ -346,7 +401,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         switch argument.kind {
           case .integer: unsafe converted[i] = GenericArgument(word: argument.word, kind: 1)
           case .parameter: unsafe converted[i] = GenericArgument(word: argument.word, kind: 2)
-          case .descriptor: return nil
+          case .descriptor, .expansion: return nil
+          case .pack: unsafe converted[i] = GenericArgument(word: argument.word, kind: 0)
           case .type, .protocol:
             guard let metadata = type(of: argument) else { return nil }
             unsafe converted[i] = GenericArgument(

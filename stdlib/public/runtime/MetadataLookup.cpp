@@ -2879,6 +2879,45 @@ intptr_t _swift_rt_getDependentMember(const Metadata *base, uintptr_t protocol,
   return 0;
 }
 
+/// Makes a pack of metadata, as `createPackType` does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getPack(const uintptr_t *elements, size_t count,
+                           uintptr_t *result) {
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> built;
+  for (size_t i = 0; i < count; ++i) {
+    if (!elements[i] || (elements[i] & 1))
+      return -1;
+    built.push_back(DecodedMetadataBuilder::BuiltType(
+        reinterpret_cast<const void *>(elements[i])));
+  }
+  auto pack = builder.createPackType(built);
+  if (pack.isError() || !pack.getType() || !pack.getType().isMetadataPack())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(pack.getType().Ptr);
+  return 0;
+}
+
+/// Puts the metadata of the elements of a pack in `elements`, which has room
+/// for `capacity`, and returns how many there are, or -1.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getPackElements(uintptr_t pack, uintptr_t *elements,
+                                   size_t capacity) {
+  DecodedMetadataBuilder::BuiltType value(reinterpret_cast<const void *>(pack));
+  if (!value.isMetadataPack())
+    return -1;
+  auto elementsOfPack = value.getMetadataPack();
+  size_t count = elementsOfPack.getNumElements();
+  if (count > capacity)
+    return -1;
+  for (size_t i = 0; i < count; ++i)
+    elements[i] = reinterpret_cast<uintptr_t>(elementsOfPack.getElements()[i]);
+  return (intptr_t)count;
+}
+
 /// What the lookup was asked to substitute for a generic parameter.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_substGenericParameter(const void *context, unsigned depth,
