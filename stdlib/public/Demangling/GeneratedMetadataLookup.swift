@@ -60,6 +60,7 @@ private struct BuiltValue: BitwiseCopyable {
     case parameter
     case pack
     case expansion
+    case deferred
   }
 
   let word: UInt
@@ -88,6 +89,13 @@ private struct BuiltValue: BitwiseCopyable {
   init(parameter: UInt) {
     self.word = parameter
     self.kind = .parameter
+  }
+
+  /// What can't be made until it is known which element of a pack it is for: the index of an
+  /// `Operation` of the builder
+  init(deferred: Int) {
+    self.word = UInt(bitPattern: deferred)
+    self.kind = .deferred
   }
 
   /// A pack of the metadata of types, or what a `repeat each` of a pack is, which is the elements of it
@@ -209,6 +217,21 @@ private let unsupported = -1
 /// What it returns if the C++ runtime has to look the name up because the demangler can't read it
 private let unreadable = -2
 
+/// What the builder keeps of a type that has a pack that is substituted for a parameter in it, as
+/// the pattern of a pack expansion is made once for each element of the pack, and the type is
+/// only known to be the pattern when the expansion has been read.  Its operands can be other
+/// operations.
+private enum Operation {
+  /// The pack, which is what the parameter is substituted by
+  case parameter(UInt)
+  case bound(descriptor: BuiltValue, arguments: [BuiltValue])
+  case tuple(elements: [BuiltValue], labels: [[UInt8]?])
+  case function(parameters: [BuiltValue], result: BuiltValue, options: UInt32)
+  case metatype(BuiltValue)
+  case existentialMetatype(BuiltValue)
+  case member(base: BuiltValue, name: [UInt8], protocolValue: BuiltValue)
+}
+
 /// Makes the metadata of a type from what the demangler reads.  A builder method that it doesn't
 /// have returns `nil`, which makes the demangler stop, and the name be looked up by the C++
 /// runtime.
@@ -223,6 +246,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// How the type is held, which is the bits of `TypeReferenceOwnership` that the lookup gives
   /// back: 1 is weak, 2 is unowned and 4 is unmanaged
   var ownership: UInt8 = 0
+
+  /// What isn't made yet because of a pack, which a `BuiltValue` of the kind `deferred` is the index of
+  private var operations: [Operation] = []
 
   init(substitution: UnsafeRawPointer?) {
     unsafe self.substitution = substitution
@@ -244,20 +270,18 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   /// The type that an associated type of a protocol is for a type
-  private func member(
+  private mutating func member(
     of base: BuiltValue, _ member: borrowing _Demangler.AssocTypeName<BuiltValue>
   ) -> BuiltValue? {
-    guard let base = type(of: base) else { return nil }
     switch member {
       case .plain: return nil
       case .inProtocol(let name, let protocolValue):
-        guard let protocolReference = protocolValue.protocolReference else { return nil }
-        var result: MetadataPointer? = nil
-        let status = unsafe name.span.withUnsafeBufferPointer { bytes in
-          unsafe getDependentMember(base, protocolReference, bytes.baseAddress, bytes.count, &result)
+        var bytes: [UInt8] = []
+        name.span.withUnsafeBufferPointer { buffer in bytes.append(contentsOf: buffer) }
+        if base.kind == .deferred {
+          return record(.member(base: base, name: bytes, protocolValue: protocolValue))
         }
-        guard status == 0, let result else { return nil }
-        return BuiltValue(result)
+        return makeMember(of: base, bytes, protocolValue)
     }
   }
 
@@ -284,10 +308,202 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   /// The metadata of what a value is, which for a protocol is the existential type of it
   func type(of value: BuiltValue) -> MetadataPointer? {
+    guard let value = evaluate(value, lane: nil) else { return nil }
     if let protocolReference = value.protocolReference {
       return composition(of: [protocolReference], superclass: nil, classBound: false)
     }
     return value.metadata
+  }
+
+  private mutating func record(_ operation: Operation) -> BuiltValue {
+    operations.append(operation)
+    return BuiltValue(deferred: operations.count - 1)
+  }
+
+  private func isDeferred(_ list: borrowing _Demangler.List<BuiltValue>) -> Bool {
+    var i = 0
+    while i < list.count {
+      if list[i].kind == .deferred { return true }
+      i += 1
+    }
+    return false
+  }
+
+  private func values(of list: borrowing _Demangler.List<BuiltValue>) -> [BuiltValue] {
+    var values: [BuiltValue] = []
+    var i = 0
+    while i < list.count {
+      values.append(list[i])
+      i += 1
+    }
+    return values
+  }
+
+  /// What a value is for one element of the packs in it, which is `lane`, or for the packs
+  /// themselves if there is none
+  private func evaluate(_ value: BuiltValue, lane: Int?) -> BuiltValue? {
+    guard value.kind == .deferred else { return value }
+    switch operations[Int(value.word)] {
+      case .parameter(let pack):
+        guard let lane else { return BuiltValue(parameter: pack) }
+        guard let elements = packElements(pack), lane < elements.count else { return nil }
+        return BuiltValue(elements[lane])
+      case .bound(let descriptor, let arguments):
+        guard let evaluated = evaluate(all: arguments, lane: lane) else { return nil }
+        return makeBound(descriptor, evaluated)
+      case .tuple(let elements, let labels):
+        guard let evaluated = evaluate(all: elements, lane: lane) else { return nil }
+        return makeTuple(evaluated, labels)
+      case .function(let parameters, let result, let options):
+        guard let evaluated = evaluate(all: parameters, lane: lane),
+          let result = evaluate(result, lane: lane)
+        else { return nil }
+        return makeFunction(evaluated, result, options)
+      case .metatype(let instance):
+        guard let instance = evaluate(instance, lane: lane) else { return nil }
+        return makeMetatype(instance)
+      case .existentialMetatype(let instance):
+        guard let instance = evaluate(instance, lane: lane) else { return nil }
+        return makeExistentialMetatype(instance)
+      case .member(let base, let name, let protocolValue):
+        guard let base = evaluate(base, lane: lane) else { return nil }
+        return makeMember(of: base, name, protocolValue)
+    }
+  }
+
+  private func evaluate(all values: [BuiltValue], lane: Int?) -> [BuiltValue]? {
+    var result: [BuiltValue] = []
+    for value in values {
+      guard let evaluated = evaluate(value, lane: lane) else { return nil }
+      result.append(evaluated)
+    }
+    return result
+  }
+
+  /// The metadata of the elements of a pack, which is as many as it is in the C++ lookup, which
+  /// has no limit
+  private func packElements(_ pack: UInt) -> [MetadataPointer]? {
+    return withUnsafeTemporaryAllocation(of: UInt.self, capacity: 64) { words in
+      let count = unsafe getPackElements(pack, words.baseAddress, 64)
+      guard count >= 0 else { return nil }
+      var elements: [MetadataPointer] = []
+      var i = 0
+      while i < count {
+        guard let pointer = unsafe UnsafeRawPointer(bitPattern: words[i]) else { return nil }
+        elements.append(unsafe MetadataPointer(pointer))
+        i += 1
+      }
+      return elements
+    }
+  }
+
+  /// The metadata that each element of a list is for a type that has them, in which a pack that
+  /// is expanded is the elements that it is made of
+  private func spliced(_ values: [BuiltValue]) -> [(metadata: MetadataPointer, index: Int)]? {
+    var result: [(metadata: MetadataPointer, index: Int)] = []
+    for (index, value) in values.enumerated() {
+      if value.kind == .expansion {
+        guard let elements = packElements(value.word) else { return nil }
+        for element in elements { result.append((element, index)) }
+      } else {
+        guard let metadata = type(of: value) else { return nil }
+        result.append((metadata, index))
+      }
+    }
+    return result
+  }
+
+  private func makeBound(_ descriptor: BuiltValue, _ arguments: [BuiltValue]) -> BuiltValue? {
+    guard descriptor.kind == .descriptor else { return nil }
+    var converted: [GenericArgument] = []
+    for argument in arguments {
+      switch argument.kind {
+        case .integer: converted.append(GenericArgument(word: argument.word, kind: 1))
+        case .parameter: converted.append(GenericArgument(word: argument.word, kind: 2))
+        case .descriptor, .expansion, .deferred: return nil
+        case .pack: converted.append(GenericArgument(word: argument.word, kind: 0))
+        case .type, .protocol:
+          guard let metadata = type(of: argument) else { return nil }
+          converted.append(GenericArgument(
+            word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0))
+      }
+    }
+    var result: MetadataPointer? = nil
+    let status = converted.withUnsafeBufferPointer { buffer in
+      unsafe getBoundGeneric(descriptor.word, buffer.baseAddress, buffer.count, &result)
+    }
+    guard status == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  private func makeTuple(_ elements: [BuiltValue], _ labels: [[UInt8]?]) -> BuiltValue? {
+    guard let types = spliced(elements) else { return nil }
+    var bytes: [UInt8] = []
+    var spans: [(offset: Int, length: Int)] = []
+    for type in types {
+      if let label = labels[type.index], !label.isEmpty {
+        spans.append((bytes.count, label.count))
+        bytes.append(contentsOf: label)
+      } else {
+        spans.append((0, 0))
+      }
+    }
+    let metadata = types.map { $0.metadata }
+    var result: MetadataPointer? = nil
+    let status = metadata.withUnsafeBufferPointer { metadata in
+      bytes.withUnsafeBufferPointer { bytes in
+        let references = spans.map { span in
+          unsafe LabelReference(
+            start: span.length == 0 ? nil : bytes.baseAddress.map { $0 + span.offset },
+            length: span.length)
+        }
+        return references.withUnsafeBufferPointer { references in
+          unsafe getTuple(metadata.baseAddress, references.baseAddress, metadata.count, &result)
+        }
+      }
+    }
+    guard status == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  private func makeFunction(
+    _ parameters: [BuiltValue], _ result: BuiltValue, _ options: UInt32
+  ) -> BuiltValue? {
+    guard let types = spliced(parameters), let resultType = type(of: result) else { return nil }
+    let metadata = types.map { $0.metadata }
+    var made: MetadataPointer? = nil
+    let status = metadata.withUnsafeBufferPointer { metadata in
+      unsafe getFunction(metadata.baseAddress, metadata.count, resultType, options, &made)
+    }
+    guard status == 0, let made else { return nil }
+    return BuiltValue(made)
+  }
+
+  private func makeMetatype(_ instance: BuiltValue) -> BuiltValue? {
+    guard let instance = type(of: instance) else { return nil }
+    var result: MetadataPointer? = nil
+    guard unsafe getMetatype(instance, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  private func makeExistentialMetatype(_ instance: BuiltValue) -> BuiltValue? {
+    guard let instance = type(of: instance) else { return nil }
+    var result: MetadataPointer? = nil
+    guard unsafe getExistentialMetatype(instance, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  private func makeMember(
+    of base: BuiltValue, _ name: [UInt8], _ protocolValue: BuiltValue
+  ) -> BuiltValue? {
+    guard let base = type(of: base), let protocolReference = protocolValue.protocolReference
+    else { return nil }
+    var result: MetadataPointer? = nil
+    let status = name.withUnsafeBufferPointer { bytes in
+      unsafe getDependentMember(base, protocolReference, bytes.baseAddress, bytes.count, &result)
+    }
+    guard status == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
   /// The existential type of some protocols, which is `Any` if there are none
@@ -336,48 +552,53 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     guard unsafe substGenericParameter(
       substitution, UInt32(depth), UInt32(index), &result) == 0, result != 0
     else { return nil }
-    return BuiltValue(parameter: result)
+    // A pack, which has to be made into its element in a pattern, or a value that has the bit
+    // that a pack has
+    return result & 1 == 1 ? record(.parameter(result)) : BuiltValue(parameter: result)
   }
 
   mutating func genericParameter(_ parameter: _Demangler.GenericParamIndex) -> BuiltValue? {
     return genericParameter(depth: parameter.depth, index: parameter.index)
   }
 
-  /// A pack that is expanded is only made of the pack that is substituted for a parameter, which is what
-  /// `repeat each T` has, as the elements of it are what each lane of the pattern is.  A pattern that
-  /// has more has to be made once for each element, which is left to the C++ lookup.
+  /// A pack that is expanded has the pattern made for each element of the pack that is its count,
+  /// as the C++ lookup does, and is spliced into what has it
   mutating func packExpansion(pattern: BuiltValue, count: BuiltValue) -> BuiltValue? {
-    guard pattern.kind == .parameter, count.kind == .parameter, pattern.word == count.word,
-      pattern.word & 1 == 1
+    guard let counted = evaluate(count, lane: nil), counted.kind == .parameter || counted.kind == .pack,
+      counted.word & 1 == 1
     else { return nil }
-    return BuiltValue(pack: pattern.word, expansion: true)
+    // `repeat each T` is the pack of `T`
+    if pattern.kind == .deferred, case .parameter(let pack) = operations[Int(pattern.word)],
+      pack == counted.word
+    {
+      return BuiltValue(pack: pack, expansion: true)
+    }
+    guard let elements = packElements(counted.word) else { return nil }
+    var words: [UInt] = []
+    for lane in 0..<elements.count {
+      guard let made = evaluate(pattern, lane: lane), made.kind != .expansion,
+        let metadata = type(of: made)
+      else { return nil }
+      words.append(UInt(bitPattern: unsafe metadata.rawValue))
+    }
+    var result: UInt = 0
+    let status = words.withUnsafeBufferPointer { buffer in
+      unsafe getPack(buffer.baseAddress, buffer.count, &result)
+    }
+    guard status == 0 else { return nil }
+    return BuiltValue(pack: result, expansion: true)
   }
 
   /// A pack of some elements, in which the elements of a pack that is expanded are among them
   mutating func pack(_ elements: borrowing _Demangler.List<BuiltValue>) -> BuiltValue? {
-    // The most that a pack that is made here has is what a tuple has, and the packs that are
-    // expanded are of as few
-    return withUnsafeTemporaryAllocation(of: UInt.self, capacity: 64) { words in
-      var total = 0
-      var i = 0
-      while i < elements.count {
-        let element = elements[i]
-        switch element.kind {
-          case .expansion:
-            let count = unsafe getPackElements(element.word, words.baseAddress.map { $0 + total }, 64 - total)
-            guard count >= 0 else { return nil }
-            total += count
-          default:
-            guard let metadata = type(of: element), total < 64 else { return nil }
-            unsafe words[total] = UInt(bitPattern: unsafe metadata.rawValue)
-            total += 1
-        }
-        i += 1
-      }
-      var result: UInt = 0
-      guard unsafe getPack(words.baseAddress, total, &result) == 0 else { return nil }
-      return BuiltValue(pack: result, expansion: false)
+    guard let types = spliced(values(of: elements)) else { return nil }
+    let words = types.map { UInt(bitPattern: unsafe $0.metadata.rawValue) }
+    var result: UInt = 0
+    let status = words.withUnsafeBufferPointer { buffer in
+      unsafe getPack(buffer.baseAddress, buffer.count, &result)
     }
+    guard status == 0 else { return nil }
+    return BuiltValue(pack: result, expansion: false)
   }
 
   mutating func integerType(_ value: Int) -> BuiltValue? {
@@ -401,7 +622,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         switch argument.kind {
           case .integer: unsafe converted[i] = GenericArgument(word: argument.word, kind: 1)
           case .parameter: unsafe converted[i] = GenericArgument(word: argument.word, kind: 2)
-          case .descriptor, .expansion: return nil
+          case .descriptor, .expansion, .deferred: return nil
           case .pack: unsafe converted[i] = GenericArgument(word: argument.word, kind: 0)
           case .type, .protocol:
             guard let metadata = type(of: argument) else { return nil }
@@ -421,6 +642,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   mutating func boundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
+    if isDeferred(arguments) {
+      return record(.bound(descriptor: base, arguments: values(of: arguments)))
+    }
     return bound(descriptor: base, arguments: arguments)
   }
 
@@ -429,6 +653,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   mutating func nestedBoundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>
   ) -> BuiltValue? {
+    if isDeferred(arguments.arguments) {
+      return record(.bound(descriptor: base, arguments: values(of: arguments.arguments)))
+    }
     return bound(descriptor: base, arguments: arguments.arguments)
   }
 
@@ -472,10 +699,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   mutating func metatype(_ instance: BuiltValue) -> BuiltValue? {
-    guard let instance = type(of: instance) else { return nil }
-    var result: MetadataPointer? = nil
-    guard unsafe getMetatype(instance, &result) == 0, let result else { return nil }
-    return BuiltValue(result)
+    if instance.kind == .deferred { return record(.metatype(instance)) }
+    return makeMetatype(instance)
   }
 
   mutating func metatype(
@@ -486,10 +711,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   mutating func existentialMetatype(_ instance: BuiltValue) -> BuiltValue? {
-    guard let instance = type(of: instance) else { return nil }
-    var result: MetadataPointer? = nil
-    guard unsafe getExistentialMetatype(instance, &result) == 0, let result else { return nil }
-    return BuiltValue(result)
+    if instance.kind == .deferred { return record(.existentialMetatype(instance)) }
+    return makeExistentialMetatype(instance)
   }
 
   mutating func existentialMetatype(
@@ -552,7 +775,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     _ signature: borrowing _Demangler.FunctionSignature<BuiltValue>
   ) -> BuiltValue? {
     let count = signature.parameters.count
-    guard count <= 16, signature.yields == nil else { return nil }
+    guard signature.yields == nil else { return nil }
     let attributes = signature.attributes
     guard attributes.differentiable == nil, attributes.isolation == nil,
       attributes.sendingResult == nil
@@ -565,9 +788,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .some(.typed): return nil
     }
     if attributes.sendable == true { options |= 4 }
-    guard let resultType = type(of: signature.result) else { return nil }
-    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
-    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
+    let resultKind = signature.result.kind
+    var special = resultKind == .deferred || resultKind == .expansion
+    var isDeferred = resultKind == .deferred
     var i = 0
     while i < count {
       guard signature.parameters[i].noDerivative == nil,
@@ -575,6 +798,28 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         signature.parameters[i].sending == nil, signature.parameters[i].compileTimeLiteral == nil,
         signature.parameters[i].compileTimeConstant == nil, signature.parameters[i].variadic == nil
       else { return nil }
+      let kind = signature.parameters[i].type.kind
+      if kind == .deferred || kind == .expansion { special = true }
+      if kind == .deferred { isDeferred = true }
+      i += 1
+    }
+    if special {
+      var parameters: [BuiltValue] = []
+      i = 0
+      while i < count {
+        parameters.append(signature.parameters[i].type)
+        i += 1
+      }
+      if isDeferred {
+        return record(.function(parameters: parameters, result: signature.result, options: options))
+      }
+      return makeFunction(parameters, signature.result, options)
+    }
+    guard count <= 16, let resultType = type(of: signature.result) else { return nil }
+    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
+    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
+    i = 0
+    while i < count {
       guard let element = type(of: signature.parameters[i].type) else { return nil }
       types[i] = element
       i += 1
@@ -587,19 +832,47 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return BuiltValue(result)
   }
 
-  /// A tuple, of at most 16 elements
+  /// A tuple, of which the elements that aren't made from packs are at most 16
   mutating func tuple(
     _ elements: borrowing _Demangler.List<_Demangler.Parameter<BuiltValue>>
   ) -> BuiltValue? {
     let count = elements.count
-    guard count <= 16 else { return nil }
-    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
-    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
-    var labels = InlineArray<16, LabelReference>(repeating: LabelReference(start: nil, length: 0))
+    var special = false
+    var isDeferred = false
     var i = 0
     while i < count {
       // A variadic element is an error for the C++ lookup, which says so
       if elements[i].variadic == true { return nil }
+      let kind = elements[i].type.kind
+      if kind == .deferred || kind == .expansion { special = true }
+      if kind == .deferred { isDeferred = true }
+      i += 1
+    }
+    if special {
+      var types: [BuiltValue] = []
+      var labels: [[UInt8]?] = []
+      i = 0
+      while i < count {
+        types.append(elements[i].type)
+        switch elements[i].label {
+          case .some(let name):
+            var bytes: [UInt8] = []
+            unsafe name.span.withUnsafeBufferPointer { buffer in bytes.append(contentsOf: buffer) }
+            labels.append(bytes)
+          case .none:
+            labels.append(nil)
+        }
+        i += 1
+      }
+      if isDeferred { return record(.tuple(elements: types, labels: labels)) }
+      return makeTuple(types, labels)
+    }
+    guard count <= 16 else { return nil }
+    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
+    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
+    var labels = InlineArray<16, LabelReference>(repeating: LabelReference(start: nil, length: 0))
+    i = 0
+    while i < count {
       guard let element = type(of: elements[i].type) else { return nil }
       types[i] = element
       switch elements[i].label {
