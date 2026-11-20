@@ -2816,23 +2816,13 @@ intptr_t _swift_rt_getTypeDescriptor(const Metadata *metadata,
   return 0;
 }
 
-/// Makes the metadata of a generic type from its descriptor and its
-/// arguments, as `createBoundGenericType` does, which checks what the
-/// arguments have to satisfy.
-SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
-                                   const GeneratedLookupArgument *arguments,
-                                   size_t count, uintptr_t *result) {
-  auto *decl = dyn_cast<TypeContextDescriptor>(
-      reinterpret_cast<const ContextDescriptor *>(descriptor));
-  if (!decl)
-    return -1;
-
-  StackAllocatedDemangler<1024> demangler;
-  DecodedMetadataBuilder builder(
-      demangler, [](unsigned, unsigned) { return nullptr; },
-      [](const Metadata *, unsigned) { return nullptr; });
-
+/// Makes the metadata of a generic type from its descriptor, its arguments and
+/// the metadata of its parent, if it has one, as `createBoundGenericType` does,
+/// which checks what the arguments have to satisfy.
+static intptr_t makeGeneratedBoundGeneric(
+    DecodedMetadataBuilder &builder, const TypeContextDescriptor *decl,
+    const GeneratedLookupArgument *arguments, size_t count,
+    const Metadata *parent, uintptr_t *result) {
   // As `decodeMangledType` does, an integer is for a value parameter, and a
   // parameter can be either
   auto isValue = builder.getValueGenericParameterFlags(decl, count);
@@ -2851,12 +2841,155 @@ intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
   // lookup can do, as that isn't the Swift code asking for itself
   bool wasRunning = generatedLookupIsRunning;
   generatedLookupIsRunning = false;
-  auto type = builder.createBoundGenericType(decl, built,
-                                             DecodedMetadataBuilder::BuiltType());
+  auto type = builder.createBoundGenericType(
+      decl, built, DecodedMetadataBuilder::BuiltType(parent));
   generatedLookupIsRunning = wasRunning;
   if (type.isError() || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
+                                   const GeneratedLookupArgument *arguments,
+                                   size_t count, uintptr_t *result) {
+  auto *decl = dyn_cast<TypeContextDescriptor>(
+      reinterpret_cast<const ContextDescriptor *>(descriptor));
+  if (!decl)
+    return -1;
+
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  return makeGeneratedBoundGeneric(builder, decl, arguments, count, nullptr,
+                                   result);
+}
+
+/// A context of a type that is found by its name: kind 0 is a module, which
+/// is the first, and then 1 is a structure, 2 a class, 3 an enum, 4 another
+/// kind of type, 5 a protocol and 6 a type alias.  `argumentCount` is how many
+/// of the arguments are for it.
+struct GeneratedLookupComponent {
+  uintptr_t kind;
+  const char *name;
+  size_t length;
+  size_t argumentCount;
+};
+
+/// Makes the nodes that a mangled name of the contexts would, up to `last`.
+static NodePointer makeGeneratedContextNode(
+    Demangler &demangler, const GeneratedLookupComponent *components,
+    size_t last) {
+  static const Node::Kind kinds[] = {
+      Node::Kind::Module,    Node::Kind::Structure,        Node::Kind::Class,
+      Node::Kind::Enum,      Node::Kind::OtherNominalType, Node::Kind::Protocol,
+      Node::Kind::TypeAlias};
+  NodePointer node = nullptr;
+  for (size_t i = 0; i <= last; ++i) {
+    auto &component = components[i];
+    if (component.kind > 6 || (i == 0) != (component.kind == 0))
+      return nullptr;
+    StringRef text(component.name, component.length);
+    if (i == 0) {
+      node = demangler.createNodeWithAllocatedText(Node::Kind::Module, text);
+      continue;
+    }
+    NodePointer next = demangler.createNode(kinds[component.kind]);
+    next->addChild(node, demangler);
+    next->addChild(
+        demangler.createNodeWithAllocatedText(Node::Kind::Identifier, text),
+        demangler);
+    node = next;
+  }
+  return node;
+}
+
+/// Makes the metadata of a type that is found by its name, and of the types
+/// that it is nested in, which `arguments` are for.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getNominalByName(const GeneratedLookupComponent *components,
+                                    size_t count,
+                                    const GeneratedLookupArgument *arguments,
+                                    uintptr_t *result) {
+  if (count < 2)
+    return -1;
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+
+  const Metadata *parent = nullptr;
+  for (size_t i = 1; i < count; ++i) {
+    NodePointer node = makeGeneratedContextNode(demangler, components, i);
+    if (!node)
+      return -1;
+    auto &component = components[i];
+    size_t argumentCount = component.argumentCount;
+    if (component.kind == 5)
+      return -1;
+
+#if SWIFT_OBJC_INTEROP
+    // A class of Objective-C, which has no generic arguments in its metadata
+    if (i == 1 && component.kind == 2 && count == 2 &&
+        StringRef(components[0].name, components[0].length) ==
+            MANGLING_MODULE_OBJC) {
+      auto type = builder.createObjCClassType(
+          std::string(component.name, component.length));
+      if (type.isError() || !type.getType() || !type.getType().isMetadata())
+        return -1;
+      *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+      return 0;
+    }
+#endif
+
+    bool typeAlias = false;
+    auto *decl = dyn_cast_or_null<TypeContextDescriptor>(
+        builder.createTypeDecl(node, typeAlias));
+    if (!decl)
+      return -1;
+    // A type of another kind has no metadata but with its arguments
+    if (component.kind == 4 && argumentCount == 0)
+      return -1;
+
+    uintptr_t made = 0;
+    if (makeGeneratedBoundGeneric(builder, decl, arguments, argumentCount,
+                                  parent, &made) != 0)
+      return -1;
+    arguments += argumentCount;
+    parent = reinterpret_cast<const Metadata *>(made);
+  }
+  *result = reinterpret_cast<uintptr_t>(parent);
+  return 0;
+}
+
+/// Finds a protocol by its name, which is the last of the components.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getProtocolByName(const GeneratedLookupComponent *components,
+                                     size_t count, uintptr_t *result) {
+  if (count != 2 || components[1].kind != 5)
+    return -1;
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  NodePointer node = makeGeneratedContextNode(demangler, components, 1);
+  if (!node)
+    return -1;
+  DecodedMetadataBuilder::BuiltProtocolDecl protocol;
+#if SWIFT_OBJC_INTEROP
+  if (StringRef(components[0].name, components[0].length) ==
+      MANGLING_MODULE_OBJC)
+    protocol = builder.createObjCProtocolDecl(
+        std::string(components[1].name, components[1].length));
+  else
+#endif
+    protocol = builder.createProtocolDecl(node);
+  if (!protocol)
+    return -1;
+  static_assert(sizeof(protocol) == sizeof(uintptr_t), "one word");
+  memcpy(result, &protocol, sizeof(uintptr_t));
   return 0;
 }
 

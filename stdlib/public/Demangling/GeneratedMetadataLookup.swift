@@ -61,6 +61,7 @@ private struct BuiltValue: BitwiseCopyable {
     case pack
     case expansion
     case deferred
+    case context
   }
 
   let word: UInt
@@ -89,6 +90,13 @@ private struct BuiltValue: BitwiseCopyable {
   init(parameter: UInt) {
     self.word = parameter
     self.kind = .parameter
+  }
+
+  /// A module, or a type or protocol that is found by its name, which is the index of a `Context`
+  /// of the builder
+  init(context: Int) {
+    self.word = UInt(bitPattern: context)
+    self.kind = .context
   }
 
   /// What can't be made until it is known which element of a pack it is for: the index of an
@@ -150,6 +158,18 @@ private func getTypeDescriptor(
 private func getDependentMember(
   _ base: MetadataPointer, _ protocolReference: ProtocolPointer,
   _ name: UnsafePointer<UInt8>?, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getNominalByName")
+private func getNominalByName(
+  _ components: UnsafePointer<Component>?, _ count: Int,
+  _ arguments: UnsafePointer<GenericArgument>?, _ result: UnsafeMutablePointer<MetadataPointer?>
+) -> Int
+
+@_silgen_name("_swift_rt_getProtocolByName")
+private func getProtocolByName(
+  _ components: UnsafePointer<Component>?, _ count: Int,
+  _ result: UnsafeMutablePointer<ProtocolPointer?>
 ) -> Int
 
 @_silgen_name("_swift_rt_getPack")
@@ -217,6 +237,23 @@ private let unsupported = -1
 /// What it returns if the C++ runtime has to look the name up because the demangler can't read it
 private let unreadable = -2
 
+/// A module, or a type or protocol in a module or in another type, that is found by its name
+private struct Context {
+  /// What the runtime's `GeneratedLookupComponent` has: 0 is a module, then 1 is a structure, 2 a
+  /// class, 3 an enum, 4 another kind of type, 5 a protocol and 6 a type alias
+  var kind: UInt
+  var parent: Int
+  var name: [UInt8]
+}
+
+/// A context in the layout that `_swift_rt_getNominalByName` reads
+private struct Component {
+  var kind: UInt
+  var name: UnsafePointer<UInt8>?
+  var length: Int
+  var argumentCount: Int
+}
+
 /// What the builder keeps of a type that has a pack that is substituted for a parameter in it, as
 /// the pattern of a pack expansion is made once for each element of the pack, and the type is
 /// only known to be the pattern when the expansion has been read.  Its operands can be other
@@ -230,6 +267,9 @@ private enum Operation {
   case metatype(BuiltValue)
   case existentialMetatype(BuiltValue)
   case member(base: BuiltValue, name: [UInt8], protocolValue: BuiltValue)
+  /// A type that is found by its name, and the arguments of each of the types that it is in, from the
+  /// outermost
+  case named(context: Int, groups: [[BuiltValue]])
 }
 
 /// Makes the metadata of a type from what the demangler reads.  A builder method that it doesn't
@@ -250,8 +290,52 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// What isn't made yet because of a pack, which a `BuiltValue` of the kind `deferred` is the index of
   private var operations: [Operation] = []
 
+  /// The modules and the types and protocols that are found by their names, which a `BuiltValue` of the
+  /// kind `context` is the index of
+  private var contexts: [Context] = []
+
   init(substitution: UnsafeRawPointer?) {
     unsafe self.substitution = substitution
+  }
+
+  private mutating func add(
+    kind: UInt, parent: BuiltValue, name: borrowing _Demangler.DeclName
+  ) -> BuiltValue? {
+    guard parent.kind == .context else { return nil }
+    switch name {
+      case .plain(let name):
+        var bytes: [UInt8] = []
+        name.span.withUnsafeBufferPointer { buffer in bytes.append(contentsOf: buffer) }
+        contexts.append(Context(kind: kind, parent: Int(parent.word), name: bytes))
+        return BuiltValue(context: contexts.count - 1)
+      default: return nil
+    }
+  }
+
+  mutating func module(name: borrowing _Demangler.Name) -> BuiltValue? {
+    var bytes: [UInt8] = []
+    name.span.withUnsafeBufferPointer { buffer in bytes.append(contentsOf: buffer) }
+    contexts.append(Context(kind: 0, parent: -1, name: bytes))
+    return BuiltValue(context: contexts.count - 1)
+  }
+
+  mutating func nominal(
+    kind: _Demangler.NominalKind, parent: BuiltValue, name: borrowing _Demangler.DeclName
+  ) -> BuiltValue? {
+    switch kind {
+      case .structure: return add(kind: 1, parent: parent, name: name)
+      case .class: return add(kind: 2, parent: parent, name: name)
+      case .enum: return add(kind: 3, parent: parent, name: name)
+      case .other: return add(kind: 4, parent: parent, name: name)
+    }
+  }
+
+  mutating func protocolType(parent: BuiltValue, name: borrowing _Demangler.DeclName) -> BuiltValue? {
+    return add(kind: 5, parent: parent, name: name)
+  }
+
+  mutating func typeAlias(parent: BuiltValue, name: borrowing _Demangler.DeclName) -> BuiltValue? {
+    return add(kind: 6, parent: parent, name: name)
   }
 
   mutating func weakStorage(_ base: BuiltValue) -> BuiltValue? {
@@ -342,8 +426,16 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// What a value is for one element of the packs in it, which is `lane`, or for the packs
   /// themselves if there is none
   private func evaluate(_ value: BuiltValue, lane: Int?) -> BuiltValue? {
+    if value.kind == .context { return resolve(context: Int(value.word)) }
     guard value.kind == .deferred else { return value }
     switch operations[Int(value.word)] {
+      case .named(let context, let groups):
+        var evaluated: [[BuiltValue]] = []
+        for group in groups {
+          guard let values = evaluate(all: group, lane: lane) else { return nil }
+          evaluated.append(values)
+        }
+        return makeNamed(context, evaluated)
       case .parameter(let pack):
         guard let lane else { return BuiltValue(parameter: pack) }
         guard let elements = packElements(pack), lane < elements.count else { return nil }
@@ -413,20 +505,104 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return result
   }
 
+  /// The contexts from the module to the one at `index`
+  private func chain(of index: Int) -> [Int] {
+    var chain: [Int] = []
+    var current = index
+    while current >= 0 {
+      chain.append(current)
+      current = contexts[current].parent
+    }
+    chain.reverse()
+    return chain
+  }
+
+  /// What a context is without generic arguments: the metadata of a type, or the protocol
+  private func resolve(context index: Int) -> BuiltValue? {
+    if contexts[index].kind == 5 {
+      return withComponents(of: index, groups: []) { components, _, count in
+        var result: ProtocolPointer? = nil
+        guard unsafe getProtocolByName(components, count, &result) == 0, let result else { return nil }
+        return BuiltValue(result)
+      }
+    }
+    return makeNamed(index, [])
+  }
+
+  /// The metadata of a type that is found by its name, in which each type that it is in has the
+  /// arguments of a group, if there are as many groups as the types, or the innermost types do
+  private func makeNamed(_ index: Int, _ groups: [[BuiltValue]]) -> BuiltValue? {
+    return withComponents(of: index, groups: groups) { components, arguments, count in
+      var result: MetadataPointer? = nil
+      guard unsafe getNominalByName(components, count, arguments, &result) == 0, let result
+      else { return nil }
+      return BuiltValue(result)
+    }
+  }
+
+  private func withComponents(
+    of index: Int, groups: [[BuiltValue]],
+    _ body: (UnsafePointer<Component>?, UnsafePointer<GenericArgument>?, Int) -> BuiltValue?
+  ) -> BuiltValue? {
+    let chain = chain(of: index)
+    guard contexts[chain[0]].kind == 0, groups.count < chain.count else { return nil }
+    var bytes: [UInt8] = []
+    var offsets: [Int] = []
+    for link in chain {
+      offsets.append(bytes.count)
+      bytes.append(contentsOf: contexts[link].name)
+    }
+    // The innermost group is for the innermost type
+    var arguments: [GenericArgument] = []
+    var counts: [Int] = []
+    for position in 0..<chain.count {
+      let group = groups.count - (chain.count - position)
+      var count = 0
+      if position > 0, group >= 0 {
+        for argument in groups[group] {
+          guard let converted = genericArgument(of: argument) else { return nil }
+          arguments.append(converted)
+          count += 1
+        }
+      }
+      counts.append(count)
+    }
+    return bytes.withUnsafeBufferPointer { bytes in
+      var components: [Component] = []
+      for (position, link) in chain.enumerated() {
+        let length = contexts[link].name.count
+        components.append(Component(
+          kind: contexts[link].kind,
+          name: length == 0 ? nil : unsafe bytes.baseAddress.map { $0 + offsets[position] },
+          length: length, argumentCount: counts[position]))
+      }
+      return components.withUnsafeBufferPointer { components in
+        arguments.withUnsafeBufferPointer { arguments in
+          body(components.baseAddress, arguments.baseAddress, components.count)
+        }
+      }
+    }
+  }
+
+  /// What a value is as the argument of a generic type
+  private func genericArgument(of argument: BuiltValue) -> GenericArgument? {
+    switch argument.kind {
+      case .integer: return GenericArgument(word: argument.word, kind: 1)
+      case .parameter: return GenericArgument(word: argument.word, kind: 2)
+      case .descriptor, .expansion, .deferred: return nil
+      case .pack: return GenericArgument(word: argument.word, kind: 0)
+      case .type, .protocol, .context:
+        guard let metadata = type(of: argument) else { return nil }
+        return GenericArgument(word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0)
+    }
+  }
+
   private func makeBound(_ descriptor: BuiltValue, _ arguments: [BuiltValue]) -> BuiltValue? {
     guard descriptor.kind == .descriptor else { return nil }
     var converted: [GenericArgument] = []
     for argument in arguments {
-      switch argument.kind {
-        case .integer: converted.append(GenericArgument(word: argument.word, kind: 1))
-        case .parameter: converted.append(GenericArgument(word: argument.word, kind: 2))
-        case .descriptor, .expansion, .deferred: return nil
-        case .pack: converted.append(GenericArgument(word: argument.word, kind: 0))
-        case .type, .protocol:
-          guard let metadata = type(of: argument) else { return nil }
-          converted.append(GenericArgument(
-            word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0))
-      }
+      guard let argument = genericArgument(of: argument) else { return nil }
+      converted.append(argument)
     }
     var result: MetadataPointer? = nil
     let status = converted.withUnsafeBufferPointer { buffer in
@@ -496,7 +672,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func makeMember(
     of base: BuiltValue, _ name: [UInt8], _ protocolValue: BuiltValue
   ) -> BuiltValue? {
-    guard let base = type(of: base), let protocolReference = protocolValue.protocolReference
+    guard let base = type(of: base),
+      let protocolReference = evaluate(protocolValue, lane: nil)?.protocolReference
     else { return nil }
     var result: MetadataPointer? = nil
     let status = name.withUnsafeBufferPointer { bytes in
@@ -524,7 +701,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     var protocols: [ProtocolPointer] = []
     var i = 0
     while i < values.count {
-      guard let reference = values[i].protocolReference else { return nil }
+      guard let reference = evaluate(values[i], lane: nil)?.protocolReference else { return nil }
       protocols.append(reference)
       i += 1
     }
@@ -619,16 +796,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       var i = 0
       while i < count {
         let argument = arguments[i]
-        switch argument.kind {
-          case .integer: unsafe converted[i] = GenericArgument(word: argument.word, kind: 1)
-          case .parameter: unsafe converted[i] = GenericArgument(word: argument.word, kind: 2)
-          case .descriptor, .expansion, .deferred: return nil
-          case .pack: unsafe converted[i] = GenericArgument(word: argument.word, kind: 0)
-          case .type, .protocol:
-            guard let metadata = type(of: argument) else { return nil }
-            unsafe converted[i] = GenericArgument(
-              word: UInt(bitPattern: unsafe metadata.rawValue), kind: 0)
-        }
+        guard let converted_ = genericArgument(of: argument) else { return nil }
+        unsafe converted[i] = converted_
         i += 1
       }
       var result: MetadataPointer? = nil
@@ -642,6 +811,11 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   mutating func boundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
+    if base.kind == .context {
+      let group = values(of: arguments)
+      if isDeferred(arguments) { return record(.named(context: Int(base.word), groups: [group])) }
+      return makeNamed(Int(base.word), [group])
+    }
     if isDeferred(arguments) {
       return record(.bound(descriptor: base, arguments: values(of: arguments)))
     }
@@ -653,6 +827,25 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   mutating func nestedBoundGeneric(
     base: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>
   ) -> BuiltValue? {
+    if base.kind == .context {
+      // The levels are in groups, from the outermost
+      let all = values(of: arguments.arguments)
+      var groups: [[BuiltValue]] = []
+      var start = 0
+      var i = 0
+      while i < arguments.levels.count {
+        let count = arguments.levels[i]
+        guard count >= 0, start + count <= all.count else { return nil }
+        groups.append(Array(all[start..<start + count]))
+        start += count
+        i += 1
+      }
+      guard start == all.count else { return nil }
+      if isDeferred(arguments.arguments) {
+        return record(.named(context: Int(base.word), groups: groups))
+      }
+      return makeNamed(Int(base.word), groups)
+    }
     if isDeferred(arguments.arguments) {
       return record(.bound(descriptor: base, arguments: values(of: arguments.arguments)))
     }
