@@ -1208,13 +1208,17 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   mutating func genericParameter(depth: Int, index: Int) -> BuiltValue? {
-    guard let substitution = unsafe substitution, depth >= 0, index >= 0,
-      depth <= Int(UInt32.max), index <= Int(UInt32.max)
-    else { return nil }
+    guard depth >= 0, index >= 0, depth <= Int(UInt32.max), index <= Int(UInt32.max) else {
+      return nil
+    }
+    // With nothing to substitute, as in a generic signature that a name has, it is nothing, which
+    // makes a type that has it as an argument fail, as the C++ lookup does, and nothing else
+    let none = BuiltValue.parameter(unsafe Substitution(bits: 0))
+    guard let substitution = unsafe substitution else { return none }
     var result: UInt = 0
     guard unsafe substGenericParameter(
       substitution, UInt32(depth), UInt32(index), &result) == 0
-    else { return nil }
+    else { return none }
     let parameter = unsafe Substitution(bits: result)
     // A pack, which has to be made into its element in a pattern, or a value that has the bit
     // that a pack has
