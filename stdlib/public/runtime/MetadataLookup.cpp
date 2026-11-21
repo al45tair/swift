@@ -2939,6 +2939,71 @@ static NodePointer makeGeneratedContextNode(
   return node;
 }
 
+/// Appends a key for the context at `index` that is made of its kinds and names, so that a
+/// context that was found once is found again without making its nodes and mangling them.
+static bool appendGeneratedContextKey(
+    llvm::SmallVectorImpl<char> &key, const GeneratedLookupComponent *components,
+    size_t count, size_t index) {
+  if (index >= count)
+    return false;
+  auto &component = components[index];
+  if (component.kind > 7)
+    return false;
+  key.push_back((char)component.kind);
+  if (component.kind == 0) {
+    key.append(component.name, component.name + component.length);
+    key.push_back(0);
+    return component.parent < 0;
+  }
+  if (component.parent < 0 || (size_t)component.parent >= index)
+    return false;
+  if (!appendGeneratedContextKey(key, components, count, (size_t)component.parent))
+    return false;
+  if (component.kind == 7) {
+    if (component.extended < 0 || (size_t)component.extended >= index)
+      return false;
+    return appendGeneratedContextKey(key, components, count,
+                                     (size_t)component.extended);
+  }
+  key.append(component.name, component.name + component.length);
+  key.push_back(0);
+  key.append(component.related, component.related + component.relatedLength);
+  key.push_back(0);
+  return true;
+}
+
+/// Finds the descriptor of the type of the component at `index`, as `createTypeDecl` does
+/// for its node, which the cache of the descriptors lets it skip if it was found before.
+static const ContextDescriptor *findGeneratedTypeDescriptor(
+    DecodedMetadataBuilder &builder, Demangler &demangler,
+    const GeneratedLookupComponent *components, size_t count, size_t index) {
+  llvm::SmallString<256> key;
+  key.push_back('\x01');
+  bool keyed = appendGeneratedContextKey(key, components, count, index);
+  auto &T = TypeMetadataRecords.get();
+  if (keyed) {
+    auto snapshot = T.NominalCache.snapshot();
+    if (auto value = snapshot.find(llvm::StringRef(key)))
+      return value->getDescription();
+  }
+  NodePointer node =
+      makeGeneratedContextNode(demangler, components, count, index);
+  if (!node)
+    return nullptr;
+  bool typeAlias = false;
+  auto *decl = builder.createTypeDecl(node, typeAlias);
+  if (decl && keyed)
+    T.NominalCache.getOrInsert(
+        llvm::StringRef(key),
+        [&](NominalTypeDescriptorCacheEntry *entry, bool created) {
+          if (created)
+            ::new (entry)
+                NominalTypeDescriptorCacheEntry{llvm::StringRef(key), decl};
+          return true;
+        });
+  return decl;
+}
+
 /// Makes the metadata of the type of the component at `index`, which is in the
 /// type that has the metadata that it is in, or in the type that its extension
 /// extends, as `decodeMangledTypeDecl` does.
@@ -2988,13 +3053,8 @@ static intptr_t makeGeneratedNominal(
   }
 #endif
 
-  NodePointer node =
-      makeGeneratedContextNode(demangler, components, count, index);
-  if (!node)
-    return -1;
-  bool typeAlias = false;
   auto *decl = dyn_cast_or_null<TypeContextDescriptor>(
-      builder.createTypeDecl(node, typeAlias));
+      findGeneratedTypeDescriptor(builder, demangler, components, count, index));
   if (!decl)
     return -1;
   // A type of another kind has no metadata but with its arguments
@@ -3044,20 +3104,49 @@ intptr_t _swift_rt_getProtocolByName(const GeneratedLookupComponent *components,
   DecodedMetadataBuilder builder(
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
-  NodePointer node =
-      makeGeneratedContextNode(demangler, components, count, count - 1);
-  if (!node)
-    return -1;
   DecodedMetadataBuilder::BuiltProtocolDecl protocol;
 #if SWIFT_OBJC_INTEROP
   auto &container = components[last.parent];
   if (container.kind == 0 &&
-      StringRef(container.name, container.length) == MANGLING_MODULE_OBJC)
+      StringRef(container.name, container.length) == MANGLING_MODULE_OBJC) {
     protocol = builder.createObjCProtocolDecl(
         std::string(last.name, last.length));
-  else
+    if (!protocol)
+      return -1;
+    memcpy(result, &protocol, sizeof(uintptr_t));
+    return 0;
+  }
 #endif
-    protocol = builder.createProtocolDecl(node);
+  // A protocol that was found before is found again by its key
+  llvm::SmallString<256> key;
+  key.push_back('\x01');
+  bool keyed = appendGeneratedContextKey(key, components, count, count - 1);
+  auto &T = Protocols.get();
+  if (keyed) {
+    auto snapshot = T.ProtocolCache.snapshot();
+    if (auto value = snapshot.find(llvm::StringRef(key))) {
+      protocol = ProtocolDescriptorRef::forSwift(value->getDescription());
+      static_assert(sizeof(protocol) == sizeof(uintptr_t), "one word");
+      memcpy(result, &protocol, sizeof(uintptr_t));
+      return 0;
+    }
+  }
+  NodePointer node =
+      makeGeneratedContextNode(demangler, components, count, count - 1);
+  if (!node)
+    return -1;
+  protocol = builder.createProtocolDecl(node);
+  if (protocol && !protocol.isObjC() && keyed) {
+    auto *descriptor = protocol.getSwiftProtocol();
+    T.ProtocolCache.getOrInsert(
+        llvm::StringRef(key),
+        [&](ProtocolDescriptorCacheEntry *entry, bool created) {
+          if (created)
+            ::new (entry)
+                ProtocolDescriptorCacheEntry{llvm::StringRef(key), descriptor};
+          return true;
+        });
+  }
   if (!protocol)
     return -1;
   static_assert(sizeof(protocol) == sizeof(uintptr_t), "one word");
