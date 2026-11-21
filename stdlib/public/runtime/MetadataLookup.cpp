@@ -3561,14 +3561,17 @@ static std::string generatedLookupHex(StringRef name) {
   return hex;
 }
 
-static void logSkippedGeneratedLookup(StringRef name, intptr_t status) {
+/// `reason` is 0 for a name that the builder doesn't make and that the C++ lookup
+/// does, which is what is left to do, 1 for a name that can't be read, and 2 for
+/// one that the builder doesn't make and that the C++ lookup doesn't either.
+static void logSkippedGeneratedLookup(StringRef name, int reason) {
   const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG();
   if (!path || !*path)
     return;
   int fd = ::open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
   if (fd < 0)
     return;
-  std::string line = status == -2 ? "1 " : "0 ";
+  std::string line = std::to_string(reason) + " ";
   static const char digits[] = "0123456789abcdef";
   for (unsigned char byte : name) {
     line += digits[byte >> 4];
@@ -3659,8 +3662,22 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
       generatedLookupIsRunning = false;
       if (mode >= 3) {
         countGeneratedLookup(found);
-        if (!found)
-          logSkippedGeneratedLookup(typeName, status);
+        if (!found) {
+          int reason = status == -2 ? 1 : 0;
+          if (status != -2) {
+            // Does the C++ lookup make it?  If not, nothing is left to do
+            NodePointer other = demangler.demangleTypeRef(typeName);
+            auto result = other ? swift_getTypeByMangledNode(
+                                      request, demangler, other,
+                                      origArgumentVector, substGenericParam,
+                                      substWitnessTable)
+                                : TypeLookupErrorOr<TypeInfo>(TypeInfo());
+            if (result.isError() || !result.getType() ||
+                !result.getType().getMetadata())
+              reason = 2;
+          }
+          logSkippedGeneratedLookup(typeName, reason);
+        }
       }
       if (mode >= 2 && status == -2) {
         // A name that the generated demangler can't read has to be one that the

@@ -68,16 +68,37 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// The arguments in the order that they were in the name, and the size of each level
   mutating func gatherGenericArguments(_ popped: PoppedArguments) throws(_Demangler.DemangleError) -> _Demangler.GenericArguments<Context.Builder.Value> {
     let first = context.valueScratchCount
-    var levels = try rawList(of: Int.self, count: popped.markers + 1)
-    var inLevel = 0
+    var total = 0
     var i = scratchCount - 1
     while i >= popped.argumentsStart {
+      if scratch[i].kind != .label { total += 1 }
+      i -= 1
+    }
+    guard first + total <= context.valueScratchCapacity else { throw .listsFull(position: position) }
+
+    // The values are made at the places that they have, and before the lists are: making one can
+    // be to make a tuple, which lets go of the room that the values and the lists have, so that
+    // anything that was in it by then would be written over
+    var slot = first
+    i = scratchCount - 1
+    while i >= popped.argumentsStart {
       let entry = scratch[i]
-      if entry.kind == .label {
+      if entry.kind != .label {
+        context.setScratchValue(try valueOf(entry), at: slot)
+        slot += 1
+      }
+      i -= 1
+    }
+    context.valueScratchCount = slot
+
+    var levels = try rawList(of: Int.self, count: popped.markers + 1)
+    var inLevel = 0
+    i = scratchCount - 1
+    while i >= popped.argumentsStart {
+      if scratch[i].kind == .label {
         levels.append(inLevel)
         inLevel = 0
       } else {
-        try pushScratchValue(try valueOf(entry))
         inLevel += 1
       }
       i -= 1
