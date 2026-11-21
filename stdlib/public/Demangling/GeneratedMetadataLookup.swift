@@ -263,6 +263,16 @@ private func getConcurrencyDescriptor(
 @_silgen_name("_swift_rt_isOpaqueDescriptorRef")
 private func isOpaqueDescriptorRef(_ target: UInt, _ indirect: Bool) -> Bool
 
+@_silgen_name("_swift_rt_getBuiltinVector")
+private func getBuiltinVector(
+  _ element: MetadataPointer, _ count: Int, _ result: inout MetadataPointer?
+) -> Int
+
+@_silgen_name("_swift_rt_getObjCProtocolFromReference")
+private func getObjCProtocolFromReference(
+  _ address: UInt, _ result: inout ProtocolPointer?
+) -> Int
+
 @_silgen_name("_swift_rt_getFixedArray")
 private func getFixedArray(
   _ count: Int, _ element: MetadataPointer, _ result: inout MetadataPointer?
@@ -674,6 +684,11 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .enum: return add(kind: .enum, parent: parent, name: name)
       case .other: return add(kind: .other, parent: parent, name: name)
     }
+  }
+
+  /// A protocol, which is written as the name of one, and the type of one, which is the same
+  mutating func `protocol`(parent: BuiltValue, name: borrowing _Demangler.DeclName) -> BuiltValue? {
+    return add(kind: .protocol, parent: parent, name: name)
   }
 
   mutating func protocolType(parent: BuiltValue, name: borrowing _Demangler.DeclName) -> BuiltValue? {
@@ -1188,6 +1203,33 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     var result: MetadataPointer? = nil
     guard unsafe getFixedArray(length, element, &result) == 0, let result else { return nil }
     return BuiltValue(result)
+  }
+
+  mutating func builtinVector(element: BuiltValue, count: Int) -> BuiltValue? {
+    guard count > 0, let element = type(of: element) else { return nil }
+    var result: MetadataPointer? = nil
+    guard unsafe getBuiltinVector(element, count, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  mutating func objcProtocolFromReference(address: UInt) -> BuiltValue? {
+    var result: ProtocolPointer? = nil
+    guard unsafe getObjCProtocolFromReference(address, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
+  }
+
+  /// What a generic signature is, which the C++ lookup reads the type after and doesn't use
+  mutating func genericSignature(
+    markers: borrowing _Demangler.List<_Demangler.GenericParamMarker<BuiltValue>>,
+    requirements: borrowing _Demangler.List<_Demangler.Requirement<BuiltValue>>,
+    counts: borrowing _Demangler.GenericParamCounts
+  ) -> BuiltValue? {
+    return .integer(0)
+  }
+
+  /// A type that is in a generic signature is the type: the C++ lookup doesn't use the signature
+  mutating func dependentGenericType(signature: BuiltValue, type: BuiltValue) -> BuiltValue? {
+    return type
   }
 
   mutating func existentialShape(address: UInt, unique: Bool) -> BuiltValue? {

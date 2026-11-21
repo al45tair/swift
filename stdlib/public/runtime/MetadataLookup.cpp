@@ -2970,23 +2970,28 @@ intptr_t _swift_rt_getNominalByName(const GeneratedLookupComponent *components,
   return 0;
 }
 
-/// Finds a protocol by its name, which is the last of the components.
+/// Finds a protocol by its name, which is the last of the components, and which
+/// can be nested in other types.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getProtocolByName(const GeneratedLookupComponent *components,
                                      size_t count, uintptr_t *result) {
-  if (count != 2 || components[1].kind != 5)
+  if (count < 2 || components[count - 1].kind != 5)
     return -1;
+  // Only the last of them is a protocol
+  for (size_t i = 1; i + 1 < count; ++i)
+    if (components[i].kind == 5)
+      return -1;
   StackAllocatedDemangler<1024> demangler;
   DecodedMetadataBuilder builder(
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
-  NodePointer node = makeGeneratedContextNode(demangler, components, 1);
+  NodePointer node = makeGeneratedContextNode(demangler, components, count - 1);
   if (!node)
     return -1;
   DecodedMetadataBuilder::BuiltProtocolDecl protocol;
 #if SWIFT_OBJC_INTEROP
-  if (StringRef(components[0].name, components[0].length) ==
-      MANGLING_MODULE_OBJC)
+  if (count == 2 && StringRef(components[0].name, components[0].length) ==
+                        MANGLING_MODULE_OBJC)
     protocol = builder.createObjCProtocolDecl(
         std::string(components[1].name, components[1].length));
   else
@@ -3146,6 +3151,47 @@ intptr_t _swift_rt_getOpaque(uintptr_t target, bool indirect,
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
+}
+
+/// The metadata of a Builtin vector of `count` elements of the type that has the
+/// metadata `element`, which the runtime has for some elements and widths.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getBuiltinVector(const Metadata *element, size_t count,
+                                    uintptr_t *result) {
+#if SWIFT_STDLIB_ENABLE_VECTOR_TYPES
+#define BUILTIN_TYPE(Symbol, Name)
+#define BUILTIN_POINTER_TYPE(Symbol, Name)
+#define BUILTIN_VECTOR_TYPE(ElementSymbol, ElementName, Width)                 \
+  if (element == &METADATA_SYM(ElementSymbol).base && count == Width) {        \
+    *result = reinterpret_cast<uintptr_t>(                                     \
+        &METADATA_SYM(ElementSymbol##Bv##Width##_).base);                      \
+    return 0;                                                                  \
+  }
+#include "swift/Runtime/BuiltinTypes.def"
+#endif
+  return -1;
+}
+
+/// The Objective-C protocol that a reference to one is of, as the runtime
+/// reads it from a mangled name.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getObjCProtocolFromReference(uintptr_t address,
+                                                uintptr_t *result) {
+#if SWIFT_OBJC_INTEROP
+  if (!address)
+    return -1;
+  auto protocolPtr =
+      ((RelativeDirectPointer<Protocol *, false> *)address)->get();
+  Protocol *protocol = *protocolPtr;
+  if (!protocol)
+    return -1;
+  auto reference = ProtocolDescriptorRef::forObjC(protocol);
+  static_assert(sizeof(reference) == sizeof(uintptr_t), "one word");
+  memcpy(result, &reference, sizeof(uintptr_t));
+  return 0;
+#else
+  return -1;
+#endif
 }
 
 /// Makes a pack of metadata, as `createPackType` does.
