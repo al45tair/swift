@@ -393,12 +393,16 @@ private struct Component {
 private func noteSpill()
 
 /// Elements that are kept in room on the stack of the lookup until there are more than it has, and
-/// then in an array on the heap.  The room is not set up, so that it costs nothing if it isn't used.
+/// then in memory on the heap.  The room is not set up, so that it costs nothing if it isn't used, and
+/// nor does the heap, which is only asked for when it is needed: it has to be let go of with
+/// `releaseSpill`, which the lookup does when it is done.
 @unsafe
 private struct SpillingBuffer<Element: BitwiseCopyable> {
   private let room: UnsafeMutableBufferPointer<Element>
   private var inRoom = 0
-  private var spill: [Element] = []
+  private var spill: UnsafeMutablePointer<Element>? = nil
+  private var spillCount = 0
+  private var spillCapacity = 0
 
   init(room: UnsafeMutableBufferPointer<Element>) {
     unsafe self.room = room
@@ -408,25 +412,47 @@ private struct SpillingBuffer<Element: BitwiseCopyable> {
     if inRoom < room.count {
       unsafe room[inRoom] = element
       inRoom += 1
-    } else {
-      if spill.isEmpty { noteSpill() }
-      spill.append(element)
+      return
     }
+    if spillCount == spillCapacity { grow() }
+    unsafe spill.unsafelyUnwrapped[spillCount] = element
+    spillCount += 1
+  }
+
+  private mutating func grow() {
+    if spillCapacity == 0 { noteSpill() }
+    let capacity = max(spillCapacity * 2, 16)
+    let bigger = UnsafeMutablePointer<Element>.allocate(capacity: capacity)
+    if let spill = unsafe spill {
+      unsafe bigger.moveInitialize(from: spill, count: spillCount)
+      unsafe spill.deallocate()
+    }
+    unsafe spill = bigger
+    spillCapacity = capacity
   }
 
   subscript(index: Int) -> Element {
-    return index < inRoom ? unsafe room[index] : spill[index - inRoom]
+    return index < inRoom ? unsafe room[index] : unsafe spill.unsafelyUnwrapped[index - inRoom]
+  }
+
+  mutating func releaseSpill() {
+    unsafe spill?.deallocate()
+    unsafe spill = nil
+    spillCount = 0
+    spillCapacity = 0
   }
 }
 
 /// The bytes of names, each of which is kept whole: in room on the stack of the lookup if it fits in what is
-/// left of it, and if not in an array on the heap.  What `add` says is where it is, which `withBase` gives
-/// the pointer to.
+/// left of it, and if not in memory on the heap, which has to be let go of with `releaseSpill`.  What `add`
+/// says is where it is, which `withPointers` gives the pointer to.
 @unsafe
 private struct NameStore {
   private let room: UnsafeMutableBufferPointer<UInt8>
   private var inRoom = 0
-  private var spill: [UInt8] = []
+  private var spill: UnsafeMutablePointer<UInt8>? = nil
+  private var spillCount = 0
+  private var spillCapacity = 0
 
   init(room: UnsafeMutableBufferPointer<UInt8>) {
     unsafe self.room = room
@@ -440,22 +466,43 @@ private struct NameStore {
       inRoom += bytes.count
       return start
     }
-    if spill.isEmpty { noteSpill() }
-    let start = room.count + spill.count
-    spill.append(contentsOf: bytes)
+    if spillCount + bytes.count > spillCapacity { grow(toHold: spillCount + bytes.count) }
+    let start = room.count + spillCount
+    if let base = bytes.baseAddress {
+      unsafe spill.unsafelyUnwrapped.advanced(by: spillCount).update(from: base, count: bytes.count)
+    }
+    spillCount += bytes.count
     return start
   }
 
-  /// Calls `body` with a function that makes the pointer to the bytes that `add` said where were
-  func withPointers<R>(_ body: ((Int) -> UnsafePointer<UInt8>?) -> R) -> R {
-    return spill.withUnsafeBufferPointer { spill in
-      let capacity = room.count
-      let roomBase = unsafe room.baseAddress
-      return body { start in
-        if start < capacity { return unsafe roomBase.map { UnsafePointer($0 + start) } }
-        return unsafe spill.baseAddress.map { $0 + (start - capacity) }
-      }
+  private mutating func grow(toHold needed: Int) {
+    if spillCapacity == 0 { noteSpill() }
+    let capacity = max(needed, spillCapacity * 2, 64)
+    let bigger = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
+    if let spill = unsafe spill {
+      unsafe bigger.moveInitialize(from: spill, count: spillCount)
+      unsafe spill.deallocate()
     }
+    unsafe spill = bigger
+    spillCapacity = capacity
+  }
+
+  /// Gives `body` a function that makes the pointer to the bytes that `add` said where were
+  func withPointers<R>(_ body: ((Int) -> UnsafePointer<UInt8>?) -> R) -> R {
+    let capacity = room.count
+    let roomBase = unsafe room.baseAddress
+    let spillBase = unsafe spill
+    return body { start in
+      if start < capacity { return unsafe roomBase.map { UnsafePointer($0 + start) } }
+      return unsafe spillBase.map { UnsafePointer($0 + (start - capacity)) }
+    }
+  }
+
+  mutating func releaseSpill() {
+    unsafe spill?.deallocate()
+    unsafe spill = nil
+    spillCount = 0
+    spillCapacity = 0
   }
 }
 
@@ -588,6 +635,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   private func context(_ index: Int) -> Context {
     return contexts[index]
+  }
+
+  /// Lets go of the memory on the heap that the names have, if they have any
+  mutating func releaseSpill() {
+    contexts.releaseSpill()
+    names.releaseSpill()
   }
 
   /// Keeps a context, which has its name copied, and says what it is
@@ -1791,6 +1844,7 @@ internal func _swift_generatedGetTypeByMangledName(
     withUnsafeTemporaryAllocation(of: UInt8.self, capacity: nameRoomBytes) { names in
       var builder = MetadataBuilder(
         substitution: unsafe substitution, contextRoom: contexts, nameRoom: names)
+      defer { builder.releaseSpill() }
       do throws(_Demangler.DemangleError) {
         let value = unsafe try _Demangler.demangleType(
           bytes.span, at: UInt(bitPattern: name), memory: _Demangler.LocalMemory(),
