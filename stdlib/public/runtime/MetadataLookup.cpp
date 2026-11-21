@@ -2867,47 +2867,150 @@ intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
                                    result);
 }
 
-/// A context of a type that is found by its name: kind 0 is a module, which
-/// is the first, and then 1 is a structure, 2 a class, 3 an enum, 4 another
-/// kind of type, 5 a protocol and 6 a type alias.  `argumentCount` is how many
-/// of the arguments are for it.
+/// A context of a type that is found by its name, or of the protocol: kind 0 is
+/// a module, then 1 is a structure, 2 a class, 3 an enum, 4 another kind of type,
+/// 5 a protocol, 6 a type alias and 7 an extension.  A component has the index of
+/// the one that it is in, which is before it, and for an extension the index of
+/// the type that it extends, which is also before it.  `argumentStart` and
+/// `argumentCount` are what it has of the arguments.  A name that is of a
+/// Clang-imported type with a related entity has the tag of it in `related`.
 struct GeneratedLookupComponent {
   uintptr_t kind;
   const char *name;
   size_t length;
+  const char *related;
+  size_t relatedLength;
+  intptr_t parent;
+  intptr_t extended;
+  size_t argumentStart;
   size_t argumentCount;
 };
 
-/// Makes the nodes that a mangled name of the contexts would, up to `last`.
+/// Makes the node that a mangled name of the context at `index` would.
 static NodePointer makeGeneratedContextNode(
     Demangler &demangler, const GeneratedLookupComponent *components,
-    size_t last) {
+    size_t count, size_t index) {
   static const Node::Kind kinds[] = {
       Node::Kind::Module,    Node::Kind::Structure,        Node::Kind::Class,
       Node::Kind::Enum,      Node::Kind::OtherNominalType, Node::Kind::Protocol,
-      Node::Kind::TypeAlias};
-  NodePointer node = nullptr;
-  for (size_t i = 0; i <= last; ++i) {
-    auto &component = components[i];
-    if (component.kind > 6 || (i == 0) != (component.kind == 0))
+      Node::Kind::TypeAlias, Node::Kind::Extension};
+  if (index >= count)
+    return nullptr;
+  auto &component = components[index];
+  if (component.kind > 7)
+    return nullptr;
+  StringRef text(component.name, component.length);
+  if (component.kind == 0)
+    return component.parent < 0
+               ? demangler.createNodeWithAllocatedText(Node::Kind::Module, text)
+               : nullptr;
+  // What a context is in, and what an extension extends, comes before it
+  if (component.parent < 0 || (size_t)component.parent >= index)
+    return nullptr;
+  NodePointer parent = makeGeneratedContextNode(
+      demangler, components, count, (size_t)component.parent);
+  if (!parent)
+    return nullptr;
+  NodePointer node = demangler.createNode(kinds[component.kind]);
+  node->addChild(parent, demangler);
+  if (component.kind == 7) {
+    if (component.extended < 0 || (size_t)component.extended >= index)
       return nullptr;
-    StringRef text(component.name, component.length);
-    if (i == 0) {
-      node = demangler.createNodeWithAllocatedText(Node::Kind::Module, text);
-      continue;
-    }
-    NodePointer next = demangler.createNode(kinds[component.kind]);
-    next->addChild(node, demangler);
-    next->addChild(
-        demangler.createNodeWithAllocatedText(Node::Kind::Identifier, text),
-        demangler);
-    node = next;
+    NodePointer extended = makeGeneratedContextNode(
+        demangler, components, count, (size_t)component.extended);
+    if (!extended)
+      return nullptr;
+    node->addChild(extended, demangler);
+    return node;
   }
+  NodePointer name =
+      demangler.createNodeWithAllocatedText(Node::Kind::Identifier, text);
+  if (component.relatedLength) {
+    NodePointer related =
+        demangler.createNode(Node::Kind::RelatedEntityDeclName);
+    related->addChild(demangler.createNodeWithAllocatedText(
+                          Node::Kind::Identifier,
+                          StringRef(component.related, component.relatedLength)),
+                      demangler);
+    related->addChild(name, demangler);
+    name = related;
+  }
+  node->addChild(name, demangler);
   return node;
 }
 
-/// Makes the metadata of a type that is found by its name, and of the types
-/// that it is nested in, which `arguments` are for.
+/// Makes the metadata of the type of the component at `index`, which is in the
+/// type that has the metadata that it is in, or in the type that its extension
+/// extends, as `decodeMangledTypeDecl` does.
+static intptr_t makeGeneratedNominal(
+    DecodedMetadataBuilder &builder, Demangler &demangler,
+    const GeneratedLookupComponent *components, size_t count, size_t index,
+    const GeneratedLookupArgument *arguments, size_t argumentCount,
+    const Metadata **result) {
+  if (index >= count)
+    return -1;
+  auto &component = components[index];
+  // A module, a protocol and an extension aren't types here
+  if (component.kind == 0 || component.kind == 5 || component.kind == 7 ||
+      component.parent < 0 || (size_t)component.parent >= index)
+    return -1;
+  if (component.argumentStart > argumentCount ||
+      component.argumentCount > argumentCount - component.argumentStart)
+    return -1;
+
+  // The type that it is in is made as a type of its own, and what goes wrong
+  // with it isn't an error, as the type decoder has it: there is then no
+  // parent, and the arguments that it has are for all of the levels
+  auto &container = components[component.parent];
+  const Metadata *parent = nullptr;
+  if (container.kind == 7) {
+    if (makeGeneratedNominal(builder, demangler, components, count,
+                             (size_t)container.extended, arguments,
+                             argumentCount, &parent) != 0)
+      parent = nullptr;
+  } else if (container.kind != 0) {
+    if (makeGeneratedNominal(builder, demangler, components, count,
+                             (size_t)component.parent, arguments,
+                             argumentCount, &parent) != 0)
+      parent = nullptr;
+  }
+
+#if SWIFT_OBJC_INTEROP
+  // A class of Objective-C, which has no generic arguments in its metadata
+  if (component.kind == 2 && container.kind == 0 &&
+      StringRef(container.name, container.length) == MANGLING_MODULE_OBJC) {
+    auto type =
+        builder.createObjCClassType(std::string(component.name, component.length));
+    if (type.isError() || !type.getType() || !type.getType().isMetadata())
+      return -1;
+    *result = type.getType().getMetadata();
+    return 0;
+  }
+#endif
+
+  NodePointer node =
+      makeGeneratedContextNode(demangler, components, count, index);
+  if (!node)
+    return -1;
+  bool typeAlias = false;
+  auto *decl = dyn_cast_or_null<TypeContextDescriptor>(
+      builder.createTypeDecl(node, typeAlias));
+  if (!decl)
+    return -1;
+  // A type of another kind has no metadata but with its arguments
+  if (component.kind == 4 && component.argumentCount == 0)
+    return -1;
+  uintptr_t made = 0;
+  if (makeGeneratedBoundGeneric(builder, decl,
+                                arguments + component.argumentStart,
+                                component.argumentCount, parent, &made) != 0)
+    return -1;
+  *result = reinterpret_cast<const Metadata *>(made);
+  return 0;
+}
+
+/// Makes the metadata of the type that is found by its name, which is the last
+/// of the components, and of the types that it is nested in.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getNominalByName(const GeneratedLookupComponent *components,
                                     size_t count,
@@ -2915,58 +3018,15 @@ intptr_t _swift_rt_getNominalByName(const GeneratedLookupComponent *components,
                                     size_t argumentCount, uintptr_t *result) {
   if (count < 2)
     return -1;
-  // What the components are given has to be what there is
-  size_t given = 0;
-  for (size_t i = 0; i < count; ++i)
-    given += components[i].argumentCount;
-  if (given != argumentCount)
-    return -1;
   StackAllocatedDemangler<1024> demangler;
   DecodedMetadataBuilder builder(
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
-
-  const Metadata *parent = nullptr;
-  for (size_t i = 1; i < count; ++i) {
-    NodePointer node = makeGeneratedContextNode(demangler, components, i);
-    if (!node)
-      return -1;
-    auto &component = components[i];
-    size_t argumentCount = component.argumentCount;
-    if (component.kind == 5)
-      return -1;
-
-#if SWIFT_OBJC_INTEROP
-    // A class of Objective-C, which has no generic arguments in its metadata
-    if (i == 1 && component.kind == 2 && count == 2 &&
-        StringRef(components[0].name, components[0].length) ==
-            MANGLING_MODULE_OBJC) {
-      auto type = builder.createObjCClassType(
-          std::string(component.name, component.length));
-      if (type.isError() || !type.getType() || !type.getType().isMetadata())
-        return -1;
-      *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
-      return 0;
-    }
-#endif
-
-    bool typeAlias = false;
-    auto *decl = dyn_cast_or_null<TypeContextDescriptor>(
-        builder.createTypeDecl(node, typeAlias));
-    if (!decl)
-      return -1;
-    // A type of another kind has no metadata but with its arguments
-    if (component.kind == 4 && argumentCount == 0)
-      return -1;
-
-    uintptr_t made = 0;
-    if (makeGeneratedBoundGeneric(builder, decl, arguments, argumentCount,
-                                  parent, &made) != 0)
-      return -1;
-    arguments += argumentCount;
-    parent = reinterpret_cast<const Metadata *>(made);
-  }
-  *result = reinterpret_cast<uintptr_t>(parent);
+  const Metadata *metadata = nullptr;
+  if (makeGeneratedNominal(builder, demangler, components, count, count - 1,
+                           arguments, argumentCount, &metadata) != 0)
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(metadata);
   return 0;
 }
 
@@ -2977,23 +3037,24 @@ intptr_t _swift_rt_getProtocolByName(const GeneratedLookupComponent *components,
                                      size_t count, uintptr_t *result) {
   if (count < 2 || components[count - 1].kind != 5)
     return -1;
-  // Only the last of them is a protocol
-  for (size_t i = 1; i + 1 < count; ++i)
-    if (components[i].kind == 5)
-      return -1;
+  auto &last = components[count - 1];
+  if (last.parent < 0 || (size_t)last.parent >= count - 1)
+    return -1;
   StackAllocatedDemangler<1024> demangler;
   DecodedMetadataBuilder builder(
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
-  NodePointer node = makeGeneratedContextNode(demangler, components, count - 1);
+  NodePointer node =
+      makeGeneratedContextNode(demangler, components, count, count - 1);
   if (!node)
     return -1;
   DecodedMetadataBuilder::BuiltProtocolDecl protocol;
 #if SWIFT_OBJC_INTEROP
-  if (count == 2 && StringRef(components[0].name, components[0].length) ==
-                        MANGLING_MODULE_OBJC)
+  auto &container = components[last.parent];
+  if (container.kind == 0 &&
+      StringRef(container.name, container.length) == MANGLING_MODULE_OBJC)
     protocol = builder.createObjCProtocolDecl(
-        std::string(components[1].name, components[1].length));
+        std::string(last.name, last.length));
   else
 #endif
     protocol = builder.createProtocolDecl(node);
@@ -3192,6 +3253,22 @@ intptr_t _swift_rt_getObjCProtocolFromReference(uintptr_t address,
 #else
   return -1;
 #endif
+}
+
+/// The metadata of a builtin type by its mangling, such as `BD`, which are the
+/// ones that Swift has no name for.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getBuiltinByMangling(const char *name, size_t length,
+                                        uintptr_t *result) {
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  auto type = builder.createBuiltinType(StringRef(), StringRef(name, length));
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
 }
 
 /// Makes a pack of metadata, as `createPackType` does.

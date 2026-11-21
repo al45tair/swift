@@ -76,24 +76,28 @@ private struct PackPointer: BitwiseCopyable {
 }
 
 /// What the lookup is given for a generic parameter: metadata, or a pack, which has the low bit
-/// set, or the value of a value parameter
+/// set, or the value of a value parameter, which can be 0
 @unsafe
 private struct Substitution: BitwiseCopyable {
-  let rawValue: UnsafeRawPointer
+  let bits: UInt
 
-  init(_ rawValue: UnsafeRawPointer) {
-    unsafe self.rawValue = rawValue
+  init(bits: UInt) {
+    self.bits = bits
   }
 
-  var bits: UInt { return unsafe UInt(bitPattern: rawValue) }
+  init(_ pack: PackPointer) {
+    unsafe self.bits = UInt(bitPattern: pack.rawValue)
+  }
 
   /// The metadata that it is, if it isn't a pack, and a value, that has the low bit set
   var metadata: MetadataPointer? {
-    return bits & 1 == 0 ? unsafe MetadataPointer(rawValue) : nil
+    guard bits & 1 == 0, let pointer = UnsafeRawPointer(bitPattern: bits) else { return nil }
+    return unsafe MetadataPointer(pointer)
   }
 
   var pack: PackPointer? {
-    return bits & 1 == 1 ? unsafe PackPointer(rawValue) : nil
+    guard bits & 1 == 1, let pointer = UnsafeRawPointer(bitPattern: bits) else { return nil }
+    return unsafe PackPointer(pointer)
   }
 }
 
@@ -263,6 +267,9 @@ private func getConcurrencyDescriptor(
 @_silgen_name("_swift_rt_isOpaqueDescriptorRef")
 private func isOpaqueDescriptorRef(_ target: UInt, _ indirect: Bool) -> Bool
 
+@_silgen_name("_swift_rt_getBuiltinByMangling")
+private func getBuiltinByMangling(_ name: Span<UInt8>, _ result: inout MetadataPointer?) -> Int
+
 @_silgen_name("_swift_rt_getBuiltinVector")
 private func getBuiltinVector(
   _ element: MetadataPointer, _ count: Int, _ result: inout MetadataPointer?
@@ -304,7 +311,7 @@ private func getPackElement(_ pack: PackPointer, _ index: Int) -> MetadataPointe
 @_silgen_name("_swift_rt_substGenericParameter")
 private func substGenericParameter(
   _ substitution: UnsafeRawPointer, _ depth: UInt32, _ index: UInt32,
-  _ result: inout UnsafeRawPointer?
+  _ result: inout UInt
 ) -> Int
 
 @_silgen_name("_swift_rt_getProtocolFromRef")
@@ -369,29 +376,51 @@ private enum ContextKind: UInt {
   case other = 4
   case `protocol` = 5
   case typeAlias = 6
+  /// An extension, which has the type that it extends
+  case `extension` = 7
 }
 
 /// A module, or a type or protocol in a module or in another type, that is found by its name
 private struct Context {
   var kind: ContextKind
   var parent: Int
+  /// What an extension extends, which is the index of a context, or -1
+  var extended: Int = -1
   /// Where its name is in the bytes that the builder keeps, and how long it is
   var nameStart: Int
   var nameLength: Int
+  /// The tag of a name that is of a related entity, which is where it is and how long it is, or none
+  var relatedStart: Int = 0
+  var relatedLength: Int = 0
 }
 
 /// A context in the layout that `_swift_rt_getNominalByName` reads, which has `kind` as the
-/// `GeneratedLookupComponent` of the runtime has it
+/// `GeneratedLookupComponent` of the runtime has it.  What a component is in, and what an extension
+/// extends, are the indexes of components before it, and which of the arguments it has is where they
+/// start and how many there are.
 private struct Component {
   private var kind: UInt
   var name: UnsafePointer<UInt8>?
   var length: Int
+  var related: UnsafePointer<UInt8>?
+  var relatedLength: Int
+  var parent: Int
+  var extended: Int
+  var argumentStart: Int
   var argumentCount: Int
 
-  init(kind: ContextKind, name: UnsafePointer<UInt8>?, length: Int, argumentCount: Int) {
+  init(
+    kind: ContextKind, name: UnsafePointer<UInt8>?, length: Int, related: UnsafePointer<UInt8>?,
+    relatedLength: Int, parent: Int, extended: Int, argumentStart: Int, argumentCount: Int
+  ) {
     self.kind = kind.rawValue
     self.name = name
     self.length = length
+    self.related = related
+    self.relatedLength = relatedLength
+    self.parent = parent
+    self.extended = extended
+    self.argumentStart = argumentStart
     self.argumentCount = argumentCount
   }
 }
@@ -652,11 +681,19 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   /// Keeps a context, which has its name copied, and says what it is
   private mutating func addContext(
-    kind: ContextKind, parent: Int, name: borrowing _Demangler.Name
+    kind: ContextKind, parent: Int, extended: Int = -1, name: Span<UInt8>,
+    related: Span<UInt8>? = nil
   ) -> BuiltValue? {
-    let start = names.add(name.span)
-    let length = name.span.count
-    contexts.append(Context(kind: kind, parent: parent, nameStart: start, nameLength: length))
+    let start = names.add(name)
+    var relatedStart = 0
+    var relatedLength = 0
+    if let related {
+      relatedStart = names.add(related)
+      relatedLength = related.count
+    }
+    contexts.append(Context(
+      kind: kind, parent: parent, extended: extended, nameStart: start, nameLength: name.count,
+      relatedStart: relatedStart, relatedLength: relatedLength))
     contextCount += 1
     return .context(contextCount - 1)
   }
@@ -666,13 +703,33 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   ) -> BuiltValue? {
     guard case .context(let parentIndex) = parent else { return nil }
     switch name {
-      case .plain(let name): return addContext(kind: kind, parent: parentIndex, name: name)
+      case .plain(let name):
+        return addContext(kind: kind, parent: parentIndex, name: name.span)
+      case .related(let name, let tag):
+        // A type that the Clang importer makes, which has a tag
+        return addContext(kind: kind, parent: parentIndex, name: name.span, related: tag.span)
       default: return nil
     }
   }
 
+  /// An extension of a type, which has the module that it is in.  Its generic signature is not used
+  /// by the C++ lookup, so it isn't here.
+  mutating func extensionContext(extended: BuiltValue, module: BuiltValue) -> BuiltValue? {
+    guard case .context(let extendedIndex) = extended, case .context(let moduleIndex) = module,
+      context(moduleIndex).kind == .module
+    else { return nil }
+    return addContext(
+      kind: .extension, parent: moduleIndex, extended: extendedIndex, name: Span())
+  }
+
+  mutating func extensionContext(
+    extended: BuiltValue, module: BuiltValue, signature: BuiltValue
+  ) -> BuiltValue? {
+    return extensionContext(extended: extended, module: module)
+  }
+
   mutating func module(name: borrowing _Demangler.Name) -> BuiltValue? {
-    return addContext(kind: .module, parent: -1, name: name)
+    return addContext(kind: .module, parent: -1, name: name.span)
   }
 
   mutating func nominal(
@@ -808,7 +865,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         guard let evaluated = evaluate(all: arguments, lane: lane) else { return nil }
         return makeNamed(context, arguments: evaluated, levels: levels)
       case .parameter(let pack):
-        guard let lane else { return .parameter(unsafe Substitution(pack.rawValue)) }
+        guard let lane else { return .parameter(unsafe Substitution(pack)) }
         guard let elements = packElements(pack), lane < elements.count else { return nil }
         return BuiltValue(elements[lane])
       case .bound(let descriptor, let arguments):
@@ -880,15 +937,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return result
   }
 
-  /// How many contexts there are from the module to the one at `index`, which is 1 for a module
-  private func depth(of index: Int) -> Int {
-    var depth = 0
-    var current = index
-    while current >= 0 {
-      depth += 1
-      current = context(current).parent
-    }
-    return depth
+  /// How many components the context at `index` takes: itself, what it is in, and what it extends
+  private func size(of index: Int) -> Int {
+    let link = context(index)
+    var size = 1
+    if link.parent >= 0 { size += self.size(of: link.parent) }
+    if link.kind == .extension, link.extended >= 0 { size += self.size(of: link.extended) }
+    return size
   }
 
   /// What a context is without generic arguments: the metadata of a type, or the protocol
@@ -922,17 +977,53 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return makeNamed(index, arguments: arguments.span, levels: levels.span)
   }
 
-  /// Calls `body` with the contexts from the module to the one at `index`, as the runtime reads them, and
-  /// the arguments of them
+  /// Puts the component of the context at `index` after the ones of what it is in and what it extends,
+  /// which it says the places of.  A type that has lists of arguments has them from the innermost
+  /// list, and what it is in has the next, as the C++ demangler gives them: `levels` is the
+  /// size of each, from the outermost, and `listIndex` is how many have been given.
+  private func appendComponents(
+    of index: Int, levels: Span<Int>, listIndex: Int, listsUsed: inout Int,
+    pointer: (Int) -> UnsafePointer<UInt8>?, into components: inout OutputSpan<Component>
+  ) -> Int {
+    let link = context(index)
+    var argumentStart = 0
+    var argumentCount = 0
+    var next = listIndex
+    if link.kind != .module && link.kind != .extension && listIndex < levels.count {
+      let group = levels.count - 1 - listIndex
+      for earlier in 0..<group { argumentStart += levels[earlier] }
+      argumentCount = levels[group]
+      next += 1
+    }
+    listsUsed = max(listsUsed, next)
+    var parent = -1
+    var extended = -1
+    if link.parent >= 0 {
+      // What is in an extension has the lists that come after its own
+      parent = appendComponents(
+        of: link.parent, levels: levels, listIndex: next, listsUsed: &listsUsed, pointer: pointer,
+        into: &components)
+    }
+    if link.kind == .extension, link.extended >= 0 {
+      extended = appendComponents(
+        of: link.extended, levels: levels, listIndex: next, listsUsed: &listsUsed, pointer: pointer,
+        into: &components)
+    }
+    components.append(Component(
+      kind: link.kind, name: link.nameLength == 0 ? nil : pointer(link.nameStart),
+      length: link.nameLength,
+      related: link.relatedLength == 0 ? nil : pointer(link.relatedStart),
+      relatedLength: link.relatedLength, parent: parent, extended: extended,
+      argumentStart: argumentStart, argumentCount: argumentCount))
+    return components.count - 1
+  }
+
+  /// Calls `body` with the components of the context at `index`, which is the last, and of what it is
+  /// in, and with the arguments of them
   private func withComponents(
     of index: Int, arguments: Span<BuiltValue>, levels: Span<Int>,
     _ body: (Span<Component>, Span<GenericArgument>) -> BuiltValue?
   ) -> BuiltValue? {
-    let depth = depth(of: index)
-    guard levels.count < depth else { return nil }
-    var root = index
-    while context(root).parent >= 0 { root = context(root).parent }
-    guard context(root).kind == .module else { return nil }
     var total = 0
     for i in 0..<levels.count {
       guard levels[i] >= 0 else { return nil }
@@ -948,30 +1039,16 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
           guard let argument = genericArgument(of: arguments[i]) else { return nil }
           converted.append(argument)
         }
-        // The contexts, from the innermost, which are used from the outermost
         return withTemporaryAllocation(
-          of: Int.self, capacity: depth
-        ) { (chain: inout OutputSpan<Int>) -> BuiltValue? in
-          var current = index
-          while current >= 0 {
-            chain.append(current)
-            current = context(current).parent
-          }
-          return withTemporaryAllocation(
-            of: Component.self, capacity: depth
-          ) { (components: inout OutputSpan<Component>) -> BuiltValue? in
-            // The innermost level is for the innermost type
-            for position in 0..<depth {
-              let link = context(chain[depth - 1 - position])
-              let level = levels.count - (depth - position)
-              let count = position > 0 && level >= 0 ? levels[level] : 0
-              components.append(Component(
-                kind: link.kind,
-                name: link.nameLength == 0 ? nil : pointer(link.nameStart),
-                length: link.nameLength, argumentCount: count))
-            }
-            return body(components.span, converted.span)
-          }
+          of: Component.self, capacity: size(of: index)
+        ) { (components: inout OutputSpan<Component>) -> BuiltValue? in
+          var listsUsed = 0
+          _ = appendComponents(
+            of: index, levels: levels, listIndex: 0, listsUsed: &listsUsed, pointer: pointer,
+            into: &components)
+          // Every list has to be for something, as for the C++ demangler
+          guard listsUsed == levels.count else { return nil }
+          return body(components.span, converted.span)
         }
       }
     }
@@ -1134,11 +1211,11 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     guard let substitution = unsafe substitution, depth >= 0, index >= 0,
       depth <= Int(UInt32.max), index <= Int(UInt32.max)
     else { return nil }
-    var result: UnsafeRawPointer? = nil
+    var result: UInt = 0
     guard unsafe substGenericParameter(
-      substitution, UInt32(depth), UInt32(index), &result) == 0, let result = unsafe result
+      substitution, UInt32(depth), UInt32(index), &result) == 0
     else { return nil }
-    let parameter = unsafe Substitution(result)
+    let parameter = unsafe Substitution(bits: result)
     // A pack, which has to be made into its element in a pattern, or a value that has the bit
     // that a pack has
     if let pack = parameter.pack { return record(.parameter(pack)) }
@@ -1333,6 +1410,10 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
     if case .context(let context) = base {
+      // A protocol that has an argument is the type that is the argument, as it is for the C++ lookup
+      if self.context(context).kind == .protocol {
+        return arguments.count == 1 ? arguments[0] : nil
+      }
       if isDeferred(arguments) {
         return record(.named(
           context: context, arguments: values(of: arguments), levels: [arguments.count]))
@@ -1365,6 +1446,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     base: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>
   ) -> BuiltValue? {
     if case .context(let context) = base {
+      if self.context(context).kind == .protocol {
+        return arguments.arguments.count == 1 ? arguments.arguments[0] : nil
+      }
       if isDeferred(arguments.arguments) {
         return record(.named(
           context: context, arguments: values(of: arguments.arguments),
@@ -1456,9 +1540,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return existentialMetatype(instance)
   }
 
-  /// The metadata of a builtin type, which is the metatype of it.  The module has no name for
-  /// `Builtin.UnknownObject`, and the compiler can't make the metadata of `Builtin.DefaultActorStorage` or
-  /// `Builtin.NonDefaultDistributedActorStorage`, so the C++ lookup makes those.
+  /// The metadata of a builtin type, which is the metatype of it
   private func builtin(_ metatype: Any.Type) -> BuiltValue? {
     return BuiltValue(MetadataPointer(of: metatype))
   }
@@ -1473,8 +1555,21 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .nativeObject: return builtin(Builtin.NativeObject.self)
       case .rawPointer: return builtin(Builtin.RawPointer.self)
       case .word: return builtin(Builtin.Word.self)
-      default: return nil
+      // The ones that the module has no name for, and the compiler can't make the metadata of
+      case .unknownObject: return builtin(mangling: 0x42, 0x4F)
+      case .defaultActorStorage: return builtin(mangling: 0x42, 0x44)
+      case .nonDefaultDistributedActorStorage: return builtin(mangling: 0x42, 0x64)
+      // The runtime has no metadata for these, as the C++ lookup has none
+      case .theTupleType, .intLiteral, .packIndex, .silToken, .implicitActor: return nil
     }
+  }
+
+  /// A builtin type that the runtime finds by its mangling, which is two bytes
+  private func builtin(mangling first: UInt8, _ second: UInt8) -> BuiltValue? {
+    let name: InlineArray<2, UInt8> = [first, second]
+    var result: MetadataPointer? = nil
+    guard unsafe getBuiltinByMangling(name.span, &result) == 0, let result else { return nil }
+    return BuiltValue(result)
   }
 
   mutating func builtinInteger(bits: Int) -> BuiltValue? {
