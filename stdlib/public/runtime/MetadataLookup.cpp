@@ -3472,12 +3472,20 @@ intptr_t _swift_generatedGetTypeByMangledName(const char *name, size_t length,
 // lookup, which is said at exit if the mode is 3
 static std::atomic<uint64_t> generatedLookupFound{0};
 static std::atomic<uint64_t> generatedLookupSkipped{0};
+// How many times what the generated lookup keeps outgrew the room that it has
+// on the stack, so that it was kept on the heap
+static std::atomic<uint64_t> generatedLookupSpilled{0};
+
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+void _swift_rt_noteSpill() { generatedLookupSpilled++; }
 
 static void reportGeneratedLookup() {
   fprintf(stderr,
-          "generated metadata lookup: %llu found, %llu left to the C++ lookup\n",
+          "generated metadata lookup: %llu found, %llu left to the C++ lookup, "
+          "%llu spilled to the heap\n",
           (unsigned long long)generatedLookupFound.load(),
-          (unsigned long long)generatedLookupSkipped.load());
+          (unsigned long long)generatedLookupSkipped.load(),
+          (unsigned long long)generatedLookupSpilled.load());
 }
 
 /// Adds a line for a name that the generated lookup left to the C++ one to the

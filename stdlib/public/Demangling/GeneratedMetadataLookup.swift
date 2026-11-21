@@ -337,6 +337,11 @@ private func getTuple(
   _ count: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
 ) -> Int
 
+/// How many contexts, and how many bytes of their names, the builder has room for on the stack of the
+/// lookup, which is set up when the lookup starts: more are kept on the heap
+private let contextRoomCount = 32
+private let nameRoomBytes = 512
+
 /// What `_swift_generatedGetTypeByMangledName` returns if it made the metadata
 private let found = 0
 
@@ -381,6 +386,76 @@ private struct Component {
     self.name = name
     self.length = length
     self.argumentCount = argumentCount
+  }
+}
+
+@_silgen_name("_swift_rt_noteSpill")
+private func noteSpill()
+
+/// Elements that are kept in room on the stack of the lookup until there are more than it has, and
+/// then in an array on the heap.  The room is not set up, so that it costs nothing if it isn't used.
+@unsafe
+private struct SpillingBuffer<Element: BitwiseCopyable> {
+  private let room: UnsafeMutableBufferPointer<Element>
+  private var inRoom = 0
+  private var spill: [Element] = []
+
+  init(room: UnsafeMutableBufferPointer<Element>) {
+    unsafe self.room = room
+  }
+
+  mutating func append(_ element: Element) {
+    if inRoom < room.count {
+      unsafe room[inRoom] = element
+      inRoom += 1
+    } else {
+      if spill.isEmpty { noteSpill() }
+      spill.append(element)
+    }
+  }
+
+  subscript(index: Int) -> Element {
+    return index < inRoom ? unsafe room[index] : spill[index - inRoom]
+  }
+}
+
+/// The bytes of names, each of which is kept whole: in room on the stack of the lookup if it fits in what is
+/// left of it, and if not in an array on the heap.  What `add` says is where it is, which `withBase` gives
+/// the pointer to.
+@unsafe
+private struct NameStore {
+  private let room: UnsafeMutableBufferPointer<UInt8>
+  private var inRoom = 0
+  private var spill: [UInt8] = []
+
+  init(room: UnsafeMutableBufferPointer<UInt8>) {
+    unsafe self.room = room
+  }
+
+  mutating func add(_ bytes: UnsafeBufferPointer<UInt8>) -> Int {
+    if inRoom + bytes.count <= room.count {
+      let start = inRoom
+      unsafe UnsafeMutableRawBufferPointer(rebasing: UnsafeMutableRawBufferPointer(room)[start...])
+        .copyMemory(from: UnsafeRawBufferPointer(bytes))
+      inRoom += bytes.count
+      return start
+    }
+    if spill.isEmpty { noteSpill() }
+    let start = room.count + spill.count
+    spill.append(contentsOf: bytes)
+    return start
+  }
+
+  /// Calls `body` with a function that makes the pointer to the bytes that `add` said where were
+  func withPointers<R>(_ body: ((Int) -> UnsafePointer<UInt8>?) -> R) -> R {
+    return spill.withUnsafeBufferPointer { spill in
+      let capacity = room.count
+      let roomBase = unsafe room.baseAddress
+      return body { start in
+        if start < capacity { return unsafe roomBase.map { UnsafePointer($0 + start) } }
+        return unsafe spill.baseAddress.map { $0 + (start - capacity) }
+      }
+    }
   }
 }
 
@@ -496,44 +571,36 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private var operations: [Operation] = []
 
   /// The modules and the types and protocols that are found by their names, which a `BuiltValue` of the
-  /// kind `context` is the index of, and the bytes of their names.  The room for them is on the stack of
-  /// the lookup, and a name that has more than there is room for is left to the C++ lookup.
-  private let contextRoom: UnsafeMutableBufferPointer<Context>
+  /// kind `context` is the index of, and the bytes of their names.  The room for the first of them is on
+  /// the stack of the lookup, and the rest are on the heap.
+  private var contexts: SpillingBuffer<Context>
   private var contextCount = 0
-  private let nameRoom: UnsafeMutableBufferPointer<UInt8>
-  private var nameCount = 0
+  private var names: NameStore
 
   init(
     substitution: UnsafeRawPointer?, contextRoom: UnsafeMutableBufferPointer<Context>,
     nameRoom: UnsafeMutableBufferPointer<UInt8>
   ) {
     unsafe self.substitution = substitution
-    unsafe self.contextRoom = contextRoom
-    unsafe self.nameRoom = nameRoom
+    unsafe self.contexts = SpillingBuffer(room: contextRoom)
+    unsafe self.names = NameStore(room: nameRoom)
   }
 
   private func context(_ index: Int) -> Context {
-    return unsafe contextRoom[index]
+    return contexts[index]
   }
 
-  /// Keeps a context, which has its name copied, and says what it is, or says nil if there is no room
+  /// Keeps a context, which has its name copied, and says what it is
   private mutating func addContext(
     kind: ContextKind, parent: Int, name: borrowing _Demangler.Name
   ) -> BuiltValue? {
-    guard contextCount < contextRoom.count else { return nil }
-    let start = nameCount
-    let room = nameRoom
-    var length = -1
+    var start = 0
+    var length = 0
     name.span.withUnsafeBufferPointer { buffer in
-      guard start + buffer.count <= room.count else { return }
-      unsafe UnsafeMutableRawBufferPointer(rebasing: UnsafeMutableRawBufferPointer(room)[start...])
-        .copyMemory(from: UnsafeRawBufferPointer(buffer))
+      start = names.add(buffer)
       length = buffer.count
     }
-    guard length >= 0 else { return nil }
-    nameCount += length
-    unsafe contextRoom[contextCount] = Context(
-      kind: kind, parent: parent, nameStart: start, nameLength: length)
+    contexts.append(Context(kind: kind, parent: parent, nameStart: start, nameLength: length))
     contextCount += 1
     return .context(contextCount - 1)
   }
@@ -804,11 +871,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     }
   }
 
-  /// What is kept of the contexts and the arguments of a name on the stack, as no more than 1,024
-  /// bytes each: a name that has more is left to the C++ lookup
-  private static var maximumDepth: Int { 16 }
-  private static var maximumArguments: Int { 32 }
-
   /// Calls `body` with the contexts from the module to the one at `index`, as the runtime reads them, and
   /// the arguments of them
   private func withComponents(
@@ -816,9 +878,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     _ body: (UnsafePointer<Component>?, UnsafePointer<GenericArgument>?, Int) -> BuiltValue?
   ) -> BuiltValue? {
     let depth = depth(of: index)
-    guard depth <= Self.maximumDepth, levels.count < depth,
-      arguments.count <= Self.maximumArguments
-    else { return nil }
+    guard levels.count < depth else { return nil }
     var root = index
     while context(root).parent >= 0 { root = context(root).parent }
     guard context(root).kind == .module else { return nil }
@@ -829,7 +889,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     }
     guard total == arguments.count else { return nil }
 
-    return withUnsafeTemporaryAllocation(of: Component.self, capacity: depth) { components in
+    return names.withPointers { pointer in
+      withUnsafeTemporaryAllocation(of: Component.self, capacity: depth) { components in
       withUnsafeTemporaryAllocation(
         of: GenericArgument.self, capacity: max(arguments.count, 1)
       ) { converted in
@@ -848,13 +909,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
           let count = position > 0 && level >= 0 ? levels[level] : 0
           unsafe components[position] = Component(
             kind: link.kind,
-            name: link.nameLength == 0
-              ? nil : unsafe nameRoom.baseAddress.map { UnsafePointer($0 + link.nameStart) },
+            name: link.nameLength == 0 ? nil : pointer(link.nameStart),
             length: link.nameLength, argumentCount: count)
           current = link.parent
           position -= 1
         }
         return body(components.baseAddress, converted.baseAddress, depth)
+      }
       }
     }
   }
@@ -983,13 +1044,11 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   /// The existential type of the protocols of a list of values, which have to be protocols, which is
-  /// `Any` if there are none.  There is room on the stack for 16 of them, and a type that has more is
-  /// left to the C++ lookup.
+  /// `Any` if there are none
   private func composition(
     of list: borrowing _Demangler.List<BuiltValue>, superclass: MetadataPointer?, classBound: Bool
   ) -> MetadataPointer? {
     let count = list.count
-    guard count <= 16 else { return nil }
     return withUnsafeTemporaryAllocation(of: ProtocolPointer.self, capacity: max(count, 1)) { protocols in
       var i = 0
       while i < count {
@@ -1109,7 +1168,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   ) -> BuiltValue? {
     guard case .shape(let shape) = shape else { return nil }
     let count = arguments.count
-    guard count <= Self.maximumArguments else { return nil }
     return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { metadata in
       var i = 0
       while i < count {
@@ -1163,7 +1221,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     decl: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>, index: Int
   ) -> BuiltValue? {
     let count = arguments.arguments.count
-    guard count <= Self.maximumArguments else { return nil }
     return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: max(count, 1)) { converted in
       var i = 0
       while i < count {
@@ -1188,8 +1245,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     descriptor: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
     let count = arguments.count
-    guard case .descriptor(let descriptor) = descriptor, count <= 16 else { return nil }
-    return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: 16) { converted in
+    guard case .descriptor(let descriptor) = descriptor else { return nil }
+    return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: max(count, 1)) { converted in
       var i = 0
       while i < count {
         let argument = arguments[i]
@@ -1214,7 +1271,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
           context: context, arguments: values(of: arguments), levels: [arguments.count]))
       }
       let count = arguments.count
-      guard count <= Self.maximumArguments else { return nil }
       return withUnsafeTemporaryAllocation(of: BuiltValue.self, capacity: max(count, 1)) { copy in
         var i = 0
         while i < count {
@@ -1255,7 +1311,6 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       }
       let count = arguments.arguments.count
       let levelCount = arguments.levels.count
-      guard count <= Self.maximumArguments, levelCount <= Self.maximumDepth else { return nil }
       return withUnsafeTemporaryAllocation(of: BuiltValue.self, capacity: max(count, 1)) { copy in
         withUnsafeTemporaryAllocation(of: Int.self, capacity: max(levelCount, 1)) { levels in
           var i = 0
@@ -1499,7 +1554,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     let plain = shape.convention == .swift && shape.differentiability == .none
       && shape.bits.isSubset(of: [.throws, .async, .sendable, .escaping])
       && shape.bits.contains(.escaping) && shape.globalActor == nil && shape.thrownError == nil
-    if special || anyFlags || !plain || count > 16 {
+    if special || anyFlags || !plain {
       var parameters: [BuiltValue] = []
       var flags: [ParameterFlags] = []
       i = 0
@@ -1520,23 +1575,22 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     if shape.bits.contains(.throws) { options |= 2 }
     if shape.bits.contains(.sendable) { options |= 4 }
     guard let resultType = type(of: signature.result) else { return nil }
-    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
-    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
-    i = 0
-    while i < count {
-      guard let element = type(of: signature.parameters[i].type) else { return nil }
-      types[i] = element
-      i += 1
+    return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { types in
+      var i = 0
+      while i < count {
+        guard let element = type(of: signature.parameters[i].type) else { return nil }
+        unsafe types[i] = element
+        i += 1
+      }
+      var result: MetadataPointer? = nil
+      guard unsafe getFunction(types.baseAddress, count, resultType, options, &result) == 0,
+        let result
+      else { return nil }
+      return BuiltValue(result)
     }
-    var result: MetadataPointer? = nil
-    let status = unsafe types.span.withUnsafeBufferPointer { types in
-      unsafe getFunction(types.baseAddress, count, resultType, options, &result)
-    }
-    guard status == 0, let result else { return nil }
-    return BuiltValue(result)
   }
 
-  /// A tuple, of which the elements that aren't made from packs are at most 16
+  /// A tuple
   mutating func tuple(
     _ elements: borrowing _Demangler.List<_Demangler.Parameter<BuiltValue>>
   ) -> BuiltValue? {
@@ -1571,32 +1625,29 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       if isDeferred { return record(.tuple(elements: types, labels: labels)) }
       return makeTuple(types, labels)
     }
-    guard count <= 16 else { return nil }
-    guard let none = unsafe UnsafeRawPointer(bitPattern: 8) else { return nil }
-    var types = InlineArray<16, MetadataPointer>(repeating: unsafe MetadataPointer(none))
-    var labels = InlineArray<16, LabelReference>(repeating: LabelReference(start: nil, length: 0))
-    i = 0
-    while i < count {
-      guard let element = type(of: elements[i].type) else { return nil }
-      types[i] = element
-      switch elements[i].label {
-        case .some(let name):
-          name.span.withUnsafeBufferPointer { bytes in
-            labels[i] = LabelReference(start: bytes.baseAddress, length: bytes.count)
+    return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { types in
+      withUnsafeTemporaryAllocation(of: LabelReference.self, capacity: max(count, 1)) { labels in
+        var i = 0
+        while i < count {
+          guard let element = type(of: elements[i].type) else { return nil }
+          unsafe types[i] = element
+          switch elements[i].label {
+            case .some(let name):
+              name.span.withUnsafeBufferPointer { bytes in
+                unsafe labels[i] = LabelReference(start: bytes.baseAddress, length: bytes.count)
+              }
+            case .none:
+              unsafe labels[i] = LabelReference(start: nil, length: 0)
           }
-        case .none:
-          break
-      }
-      i += 1
-    }
-    var result: MetadataPointer? = nil
-    let status = unsafe types.span.withUnsafeBufferPointer { types in
-      labels.span.withUnsafeBufferPointer { labels in
-        unsafe getTuple(types.baseAddress, labels.baseAddress, count, &result)
+          i += 1
+        }
+        var result: MetadataPointer? = nil
+        guard unsafe getTuple(types.baseAddress, labels.baseAddress, count, &result) == 0,
+          let result
+        else { return nil }
+        return BuiltValue(result)
       }
     }
-    guard status == 0, let result else { return nil }
-    return BuiltValue(result)
   }
 
   /// A type of the standard library that has no generic parameters, or a protocol of it
@@ -1736,8 +1787,8 @@ internal func _swift_generatedGetTypeByMangledName(
   let bytes = unsafe UnsafeBufferPointer(
     start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
   // The builder keeps what it needs for the names of types in its own room, which is on the stack
-  return withUnsafeTemporaryAllocation(of: Context.self, capacity: 32) { contexts in
-    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 512) { names in
+  return withUnsafeTemporaryAllocation(of: Context.self, capacity: contextRoomCount) { contexts in
+    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: nameRoomBytes) { names in
       var builder = MetadataBuilder(
         substitution: unsafe substitution, contextRoom: contexts, nameRoom: names)
       do throws(_Demangler.DemangleError) {
