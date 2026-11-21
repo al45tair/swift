@@ -8,8 +8,22 @@ extension _Demangler {
     associatedtype Value: BitwiseCopyable
     /// An address in the memory of what is being demangled
     associatedtype Address: BitwiseCopyable
-  }
 
+    /// Whether a symbolic reference to a context is to the descriptor of an opaque type, which is
+    /// not a substitution, as the C++ demangler resolves it when it reads it and then leaves it out.
+    /// A builder that can't tell says no.
+    mutating func isOpaqueReference(address: Address, indirect: Bool) -> Bool
+  }
+}
+
+@available(SwiftStdlib 6.4, *)
+extension _Demangler.ValueBuilder {
+  mutating func isOpaqueReference(address: Address, indirect: Bool) -> Bool {
+    return false
+  }
+}
+@available(SwiftStdlib 6.4, *)
+extension _Demangler {
   /// What the machine that makes values has besides what it has: the builder, the memory that the
   /// name is in, and the rooms for the values and the lists that a call of the builder is given
   protocol TypeMachineContext {

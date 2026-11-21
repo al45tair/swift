@@ -7,6 +7,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
     while position < input.count {
+      // A NUL where an operator is expected ends the name, as it does for the C++ demangler, so that
+      // a name that has a NUL after it, with a length that is too long, still works
+      if input[position] == 0 { break }
+      // A 0xFF byte is alignment padding for a symbolic reference, and is skipped, as the C++ demangler
+      // does, which wants an operator after it
+      if input[position] == 0xFF {
+        position += 1
+        guard position < input.count else { throw .truncated(position: position) }
+        continue
+      }
       try step()
     }
     return try finish()
@@ -39,9 +49,12 @@ extension _Demangler {
     var wordStorage = InlineArray<52, Int32>(uninitialized: ())
     var byteStorage = InlineArray<512, UInt8>(uninitialized: ())
     do {
-      // The values are made in place, as `InlineArray` would copy them out of a buffer
-      return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: 256) { (values) throws(DemangleError) in
-        try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: 128) { (valueScratch) throws(DemangleError) in
+      // The values are made in place, as `InlineArray` would copy them out of a buffer.  Each room is at
+      // most 1,024 bytes, which is the most that `withUnsafeTemporaryAllocation` keeps on the stack: a
+      // name that has more values is read again with more room
+      let roomForValues = max(16, 1024 / MemoryLayout<Builder.Value>.stride)
+      return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (values) throws(DemangleError) in
+        try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (valueScratch) throws(DemangleError) in
           try withUnsafeMutablePointer(to: &rawStorage) { (rawPointer) throws(DemangleError) in
             unsafe try attempt(
               name, base: base, memory: memory, builder: &builder,

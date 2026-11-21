@@ -3033,6 +3033,115 @@ intptr_t _swift_rt_getConcurrencyDescriptor(intptr_t index, uintptr_t *result) {
   return 0;
 }
 
+/// Whether a reference to a context is to the descriptor of an opaque type,
+/// which is not a substitution, as it is for the C++ demangler, which resolves
+/// the reference when it reads it.  `target` and `indirect` are as for
+/// `_swift_rt_getMetadataForDescriptorRef`.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+bool _swift_rt_isOpaqueDescriptorRef(uintptr_t target, bool indirect) {
+  uintptr_t pointer = target;
+  if (indirect && pointer) {
+    ContextDescriptor *contextPtr =
+        *(const TargetSignedContextPointer<InProcess> *)pointer;
+    pointer = (uintptr_t)contextPtr;
+  }
+  return pointer &&
+         isa<OpaqueTypeDescriptor>(
+             reinterpret_cast<const ContextDescriptor *>(pointer));
+}
+
+/// Makes the metadata of a Builtin.FixedArray of `count` elements, as
+/// `createBuiltinFixedArrayType` does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getFixedArray(intptr_t count, const Metadata *element,
+                                 uintptr_t *result) {
+  if (!element)
+    return -1;
+  auto response = swift_getFixedArrayTypeMetadata(MetadataState::Abstract,
+                                                  count, element);
+  if (!response.Value)
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(response.Value);
+  return 0;
+}
+
+/// Makes the metadata of an extended existential type from the address of its
+/// shape, which `unique` says is the shape or a non-unique one, and the
+/// metadata of its arguments.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getExtendedExistential(uintptr_t shape, bool unique,
+                                          const uintptr_t *arguments,
+                                          size_t count, uintptr_t *result) {
+  void *pointer = reinterpret_cast<void *>(shape);
+#if SWIFT_PTRAUTH
+  pointer = ptrauth_sign_unauthenticated(
+      pointer, ptrauth_key_process_independent_data,
+      unique ? SpecialPointerAuthDiscriminators::ExtendedExistentialTypeShape
+             : SpecialPointerAuthDiscriminators::
+                   NonUniqueExtendedExistentialTypeShape);
+#endif
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  NodePointer node = demangler.createNode(
+      unique ? Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference
+             : Node::Kind::
+                   NonUniqueExtendedExistentialTypeShapeSymbolicReference,
+      (uintptr_t)pointer);
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> built;
+  for (size_t i = 0; i < count; ++i) {
+    if (!arguments[i] || (arguments[i] & 1))
+      return -1;
+    built.push_back(DecodedMetadataBuilder::BuiltType(
+        reinterpret_cast<const void *>(arguments[i])));
+  }
+  auto type = builder.createSymbolicExtendedExistentialType(node, built);
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
+/// Makes the metadata of the type that an opaque type is for, from the
+/// reference to its descriptor, the arguments of its generic context and its
+/// index, as `resolveOpaqueType` does.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_getOpaque(uintptr_t target, bool indirect,
+                             const GeneratedLookupArgument *arguments,
+                             size_t count, uintptr_t ordinal,
+                             uintptr_t *result) {
+  uintptr_t pointer = target;
+  if (indirect && pointer) {
+    ContextDescriptor *contextPtr =
+        *(const TargetSignedContextPointer<InProcess> *)pointer;
+    pointer = (uintptr_t)contextPtr;
+  }
+  if (!pointer ||
+      !isa<OpaqueTypeDescriptor>(
+          reinterpret_cast<const ContextDescriptor *>(pointer)))
+    return -1;
+  StackAllocatedDemangler<1024> demangler;
+  DecodedMetadataBuilder builder(
+      demangler, [](unsigned, unsigned) { return nullptr; },
+      [](const Metadata *, unsigned) { return nullptr; });
+  NodePointer node = demangler.createNode(
+      Node::Kind::OpaqueTypeDescriptorSymbolicReference, pointer);
+  llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> built;
+  for (size_t i = 0; i < count; ++i)
+    built.push_back(DecodedMetadataBuilder::BuiltType(
+        reinterpret_cast<const void *>(arguments[i].word)));
+  llvm::ArrayRef<DecodedMetadataBuilder::BuiltType> level(built);
+  auto type = builder.resolveOpaqueType(
+      node, llvm::ArrayRef<llvm::ArrayRef<DecodedMetadataBuilder::BuiltType>>(
+                level),
+      (unsigned)ordinal);
+  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    return -1;
+  *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
+  return 0;
+}
+
 /// Makes a pack of metadata, as `createPackType` does.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getPack(const uintptr_t *elements, size_t count,
@@ -3375,6 +3484,17 @@ static void reportGeneratedLookup() {
 /// file that SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG names, if it does:
 /// the reason, which is 0 if the builder doesn't make something in it and 1 if
 /// the demangler can't read it, and the bytes of the name in hex.
+/// The bytes of a name in hex, for a message, as a name can have bytes that don't print.
+static std::string generatedLookupHex(StringRef name) {
+  static const char digits[] = "0123456789abcdef";
+  std::string hex;
+  for (unsigned char byte : name) {
+    hex += digits[byte >> 4];
+    hex += digits[byte & 15];
+  }
+  return hex;
+}
+
 static void logSkippedGeneratedLookup(StringRef name, intptr_t status) {
   const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG();
   if (!path || !*path)
@@ -3452,7 +3572,14 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
     // The Swift code asks for the metadata of some types, such as the existential type of a
     // protocol, which are found by their mangled names, and so by this function.  Those are
     // looked up by the C++ lookup, so that this doesn't ask itself.
-    auto mode = generatedLookupIsRunning
+    // A name that is a reference to an accessor function is not demangled, but
+    // called, with the arguments of the lookup, which the C++ lookup does
+    size_t firstOperator = 0;
+    while (firstOperator < typeName.size() && typeName[firstOperator] == '\xff')
+      ++firstOperator;
+    auto mode = generatedLookupIsRunning ||
+                        (firstOperator < typeName.size() &&
+                         typeName[firstOperator] == '\x09')
                     ? 0
                     : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
     if (mode) {
@@ -3468,6 +3595,24 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
         countGeneratedLookup(found);
         if (!found)
           logSkippedGeneratedLookup(typeName, status);
+      }
+      if (mode >= 2 && status == -2) {
+        // A name that the generated demangler can't read has to be one that the
+        // other can't make a type of either
+        NodePointer other = demangler.demangleTypeRef(typeName);
+        auto result = other ? swift_getTypeByMangledNode(
+                                  request, demangler, other, origArgumentVector,
+                                  substGenericParam, substWitnessTable)
+                            : TypeLookupErrorOr<TypeInfo>(TypeInfo());
+        if (!result.isError() && result.getType() &&
+            result.getType().getMetadata()) {
+          swift::fatalError(
+              0, "generated metadata lookup couldn't read '%.*s' (hex %s), which the "
+                 "other found as %p\n",
+              (int)typeName.size(), typeName.data(),
+              generatedLookupHex(typeName).c_str(),
+              (const void *)result.getType().getMetadata());
+        }
       }
       if (found) {
         auto *metadata = reinterpret_cast<const Metadata *>(generated);
@@ -3497,12 +3642,17 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
               expected.getType().getReferenceOwnership().isUnmanaged() !=
                   ownership.isUnmanaged()) {
             swift::fatalError(
-                0, "generated metadata lookup of '%.*s' found %p, which "
-                   "the other found as %p\n",
+                0, "generated metadata lookup of '%.*s' (hex %s) found %p (%s), "
+                   "which the other found as %p (%s)\n",
                 (int)typeName.size(), typeName.data(),
+                generatedLookupHex(typeName).c_str(),
                 (const void *)info.getMetadata(),
+                nameForMetadata(info.getMetadata()).c_str(),
                 expected.isError() ? nullptr
-                                   : (const void *)expected.getType().getMetadata());
+                                   : (const void *)expected.getType().getMetadata(),
+                expected.isError() || !expected.getType()
+                    ? "none"
+                    : nameForMetadata(expected.getType().getMetadata()).c_str());
           }
         }
         return info;

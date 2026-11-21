@@ -73,6 +73,16 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
     while position < input.count {
+      // A NUL where an operator is expected ends the name, as it does for the C++ demangler, so that
+      // a name that has a NUL after it, with a length that is too long, still works
+      if input[position] == 0 { break }
+      // A 0xFF byte is alignment padding for a symbolic reference, and is skipped, as the C++ demangler
+      // does, which wants an operator after it
+      if input[position] == 0xFF {
+        position += 1
+        guard position < input.count else { throw .truncated(position: position) }
+        continue
+      }
       try step()
     }
     return try finish()

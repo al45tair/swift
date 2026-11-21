@@ -6121,7 +6121,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     _ = o1
     var result = o1
     result.kind = .symbolicDirect
-    try addSubstitution(result)
+    try addSubstitution(result, unlessOpaqueIndirect: false)
     return result
   }
 
@@ -6165,7 +6165,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     _ = o1
     var result = o1
     result.kind = .symbolicIndirect
-    try addSubstitution(result)
+    try addSubstitution(result, unlessOpaqueIndirect: true)
     return result
   }
 

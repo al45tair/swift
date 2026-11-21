@@ -283,6 +283,16 @@ extension _Demangler {
     }
 
     mutating func addSubstitution(_ entry: Entry) throws(DemangleError) {
+      try appendSubstitution(entry)
+    }
+
+    /// A substitution, which a machine that can tell that the entry is a reference to an opaque type, which
+    /// is not one, leaves out
+    mutating func addSubstitution(_ entry: Entry, unlessOpaqueIndirect indirect: Bool) throws(DemangleError) {
+      try appendSubstitution(entry)
+    }
+
+    mutating func appendSubstitution(_ entry: Entry) throws(DemangleError) {
       guard tableCount < table.count else { throw .tableFull(position: position) }
       unsafe table[unchecked: tableCount] = entry
       tableCount += 1

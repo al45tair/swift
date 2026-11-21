@@ -62,6 +62,9 @@ private struct BuiltValue: BitwiseCopyable {
     case expansion
     case deferred
     case context
+    case shape
+    case nonUniqueShape
+    case opaqueDescriptor
   }
 
   let word: UInt
@@ -69,6 +72,9 @@ private struct BuiltValue: BitwiseCopyable {
 
   /// Whether it is the type of a parameter that is an autoclosure, which the parameter says
   var isAutoclosure = false
+
+  /// Whether the address of an opaque descriptor is of a pointer to it
+  var isIndirect = false
 
   init(_ type: MetadataPointer) {
     unsafe self.word = UInt(bitPattern: type.rawValue)
@@ -93,6 +99,19 @@ private struct BuiltValue: BitwiseCopyable {
   init(parameter: UInt) {
     self.word = parameter
     self.kind = .parameter
+  }
+
+  /// The shape of an extended existential type, or the descriptor of an opaque type, which are at an
+  /// address
+  init(shape address: UInt, unique: Bool) {
+    self.word = address
+    self.kind = unique ? .shape : .nonUniqueShape
+  }
+
+  init(opaqueDescriptor address: UInt, indirect: Bool) {
+    self.word = address
+    self.kind = .opaqueDescriptor
+    self.isIndirect = indirect
   }
 
   /// A module, or a type or protocol that is found by its name, which is the index of a `Context`
@@ -190,6 +209,26 @@ private func getProtocolByName(
 @_silgen_name("_swift_rt_getConcurrencyDescriptor")
 private func getConcurrencyDescriptor(
   _ index: Int, _ result: UnsafeMutablePointer<UInt>
+) -> Int
+
+@_silgen_name("_swift_rt_isOpaqueDescriptorRef")
+private func isOpaqueDescriptorRef(_ target: UInt, _ indirect: Bool) -> Bool
+
+@_silgen_name("_swift_rt_getFixedArray")
+private func getFixedArray(
+  _ count: Int, _ element: MetadataPointer, _ result: UnsafeMutablePointer<UInt>
+) -> Int
+
+@_silgen_name("_swift_rt_getExtendedExistential")
+private func getExtendedExistential(
+  _ shape: UInt, _ unique: Bool, _ arguments: UnsafePointer<UInt>?, _ count: Int,
+  _ result: UnsafeMutablePointer<UInt>
+) -> Int
+
+@_silgen_name("_swift_rt_getOpaque")
+private func getOpaque(
+  _ target: UInt, _ indirect: Bool, _ arguments: UnsafePointer<GenericArgument>?, _ count: Int,
+  _ ordinal: UInt, _ result: UnsafeMutablePointer<UInt>
 ) -> Int
 
 @_silgen_name("_swift_rt_getPack")
@@ -644,7 +683,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     switch argument.kind {
       case .integer: return GenericArgument(word: argument.word, kind: 1)
       case .parameter: return GenericArgument(word: argument.word, kind: 2)
-      case .descriptor, .expansion, .deferred: return nil
+      case .descriptor, .expansion, .deferred, .shape, .nonUniqueShape, .opaqueDescriptor: return nil
       case .pack: return GenericArgument(word: argument.word, kind: 0)
       case .type, .protocol, .context:
         guard let metadata = type(of: argument) else { return nil }
@@ -846,6 +885,87 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return BuiltValue(pack: result, expansion: false)
   }
 
+  mutating func builtinFixedArray(count: BuiltValue, element: BuiltValue) -> BuiltValue? {
+    // The count is an integer, or a parameter that is substituted by one
+    guard count.kind == .integer || count.kind == .parameter, let element = type(of: element)
+    else { return nil }
+    var result: UInt = 0
+    guard unsafe getFixedArray(Int(bitPattern: count.word), element, &result) == 0,
+      let pointer = unsafe UnsafeRawPointer(bitPattern: result)
+    else { return nil }
+    return BuiltValue(unsafe MetadataPointer(pointer))
+  }
+
+  mutating func existentialShape(address: UInt, unique: Bool) -> BuiltValue? {
+    return BuiltValue(shape: address, unique: unique)
+  }
+
+  mutating func extendedExistential(
+    shape: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
+  ) -> BuiltValue? {
+    guard shape.kind == .shape || shape.kind == .nonUniqueShape else { return nil }
+    var words: [UInt] = []
+    var i = 0
+    while i < arguments.count {
+      guard let metadata = type(of: arguments[i]) else { return nil }
+      words.append(UInt(bitPattern: unsafe metadata.rawValue))
+      i += 1
+    }
+    var result: UInt = 0
+    let status = words.withUnsafeBufferPointer { buffer in
+      unsafe getExtendedExistential(
+        shape.word, shape.kind == .shape, buffer.baseAddress, buffer.count, &result)
+    }
+    guard status == 0, let pointer = unsafe UnsafeRawPointer(bitPattern: result) else { return nil }
+    return BuiltValue(unsafe MetadataPointer(pointer))
+  }
+
+  /// The retroactive conformances are not part of the metadata, as the C++ lookup does
+  mutating func extendedExistential(
+    shape: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>,
+    conformances: borrowing _Demangler.List<_Demangler.RetroactiveConformance<BuiltValue>>
+  ) -> BuiltValue? {
+    return extendedExistential(shape: shape, arguments: arguments)
+  }
+
+  /// The demangler asks, as it reads a reference, so that it doesn't number a reference to the
+  /// descriptor of an opaque type as a substitution, which the C++ demangler doesn't
+  mutating func isOpaqueReference(address: UInt, indirect: Bool) -> Bool {
+    return isOpaqueDescriptorRef(address, indirect)
+  }
+
+  mutating func opaqueFromDescriptor(address: UInt, indirect: Bool) -> BuiltValue? {
+    return BuiltValue(opaqueDescriptor: address, indirect: indirect)
+  }
+
+  private func opaque(
+    _ decl: BuiltValue, _ arguments: [BuiltValue], _ index: Int
+  ) -> BuiltValue? {
+    guard decl.kind == .opaqueDescriptor, index >= 0 else { return nil }
+    var converted: [GenericArgument] = []
+    for argument in arguments {
+      guard let argument = genericArgument(of: argument) else { return nil }
+      converted.append(argument)
+    }
+    var result: UInt = 0
+    let status = converted.withUnsafeBufferPointer { buffer in
+      unsafe getOpaque(
+        decl.word, decl.isIndirect, buffer.baseAddress, buffer.count, UInt(index), &result)
+    }
+    guard status == 0, let pointer = unsafe UnsafeRawPointer(bitPattern: result) else { return nil }
+    return BuiltValue(unsafe MetadataPointer(pointer))
+  }
+
+  mutating func opaqueType(decl: BuiltValue, index: Int) -> BuiltValue? {
+    return opaque(decl, [], index)
+  }
+
+  mutating func opaqueTypeWithArguments(
+    decl: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>, index: Int
+  ) -> BuiltValue? {
+    return opaque(decl, values(of: arguments.arguments), index)
+  }
+
   mutating func integerType(_ value: Int) -> BuiltValue? {
     return BuiltValue(integer: value)
   }
@@ -888,6 +1008,14 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       return record(.bound(descriptor: base, arguments: values(of: arguments)))
     }
     return bound(descriptor: base, arguments: arguments)
+  }
+
+  /// The retroactive conformances are not part of the metadata, as the C++ lookup does
+  mutating func boundGeneric(
+    base: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>,
+    conformances: borrowing _Demangler.List<_Demangler.RetroactiveConformance<BuiltValue>>
+  ) -> BuiltValue? {
+    return boundGeneric(base: base, arguments: arguments)
   }
 
   /// The arguments of every level are given to the descriptor together, as the C++ lookup does

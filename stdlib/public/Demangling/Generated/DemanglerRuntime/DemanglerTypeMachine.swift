@@ -44,6 +44,17 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return context.memory.address(base, offsetBy: Int(Int32(truncatingIfNeeded: entry.flags)))
   }
 
+  /// A substitution, except for a symbolic reference to the descriptor of an opaque type, which the
+  /// C++ demangler doesn't make one of: what the builder says decides, as it is when the reference is
+  /// read, and not when it is used, that the substitutions after it are numbered
+  mutating func addSubstitution(_ entry: _Demangler.Entry, unlessOpaqueIndirect indirect: Bool) throws(_Demangler.DemangleError) {
+    if let base = context.nameBase {
+      let address = context.memory.address(base, offsetBy: Int(Int32(truncatingIfNeeded: entry.flags)))
+      if context.builder.isOpaqueReference(address: address, indirect: indirect) { return }
+    }
+    try appendSubstitution(entry)
+  }
+
   /// The depth and index that a generic parameter token read
   func genericParameterIndex(_ entry: _Demangler.Entry) -> _Demangler.GenericParamIndex {
     return _Demangler.GenericParamIndex(depth: Int((entry.flags >> 16) & 0x7fff), index: Int(entry.flags & 0xffff))
