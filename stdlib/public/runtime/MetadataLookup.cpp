@@ -2912,8 +2912,14 @@ SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getNominalByName(const GeneratedLookupComponent *components,
                                     size_t count,
                                     const GeneratedLookupArgument *arguments,
-                                    uintptr_t *result) {
+                                    size_t argumentCount, uintptr_t *result) {
   if (count < 2)
+    return -1;
+  // What the components are given has to be what there is
+  size_t given = 0;
+  for (size_t i = 0; i < count; ++i)
+    given += components[i].argumentCount;
+  if (given != argumentCount)
     return -1;
   StackAllocatedDemangler<1024> demangler;
   DecodedMetadataBuilder builder(
@@ -3164,21 +3170,25 @@ intptr_t _swift_rt_getPack(const uintptr_t *elements, size_t count,
   return 0;
 }
 
-/// Puts the metadata of the elements of a pack in `elements`, which has room
-/// for `capacity`, and returns how many there are, or -1.
+/// How many elements a pack has, or -1 if it is not a pack.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getPackElements(uintptr_t pack, uintptr_t *elements,
-                                   size_t capacity) {
+intptr_t _swift_rt_getPackCount(uintptr_t pack) {
   DecodedMetadataBuilder::BuiltType value(reinterpret_cast<const void *>(pack));
   if (!value.isMetadataPack())
     return -1;
-  auto elementsOfPack = value.getMetadataPack();
-  size_t count = elementsOfPack.getNumElements();
-  if (count > capacity)
-    return -1;
-  for (size_t i = 0; i < count; ++i)
-    elements[i] = reinterpret_cast<uintptr_t>(elementsOfPack.getElements()[i]);
-  return (intptr_t)count;
+  return (intptr_t)value.getMetadataPack().getNumElements();
+}
+
+/// The metadata of an element of a pack, which is 0 if there is none.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+uintptr_t _swift_rt_getPackElement(uintptr_t pack, size_t index) {
+  DecodedMetadataBuilder::BuiltType value(reinterpret_cast<const void *>(pack));
+  if (!value.isMetadataPack())
+    return 0;
+  auto elements = value.getMetadataPack();
+  if (index >= elements.getNumElements())
+    return 0;
+  return reinterpret_cast<uintptr_t>(elements.getElements()[index]);
 }
 
 /// What the lookup was asked to substitute for a generic parameter.
@@ -3201,9 +3211,11 @@ struct GeneratedLookupLabel {
 /// Makes the metadata of a tuple type of the metadata `elements`, which has
 /// labels, some of which can be empty, as `createTupleType` does.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getTuple(const uintptr_t *elements,
-                            const GeneratedLookupLabel *labels, size_t count,
-                            uintptr_t *result) {
+intptr_t _swift_rt_getTuple(const uintptr_t *elements, size_t count,
+                            const GeneratedLookupLabel *labels,
+                            size_t labelCount, uintptr_t *result) {
+  if (labelCount != count)
+    return -1;
   llvm::SmallVector<DecodedMetadataBuilder::BuiltType, 8> builtElements;
   llvm::SmallVector<StringRef, 8> builtLabels;
   for (size_t i = 0; i < count; ++i) {

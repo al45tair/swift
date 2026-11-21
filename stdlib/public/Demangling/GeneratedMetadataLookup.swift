@@ -190,7 +190,7 @@ private enum BuiltValue: BitwiseCopyable {
 /// generic, 1 and the descriptor if it is, and -1 if it can't be made.
 @_silgen_name("_swift_rt_getMetadataForDescriptorRef")
 private func getMetadataForDescriptorRef(
-  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<UnsafeRawPointer?>
+  _ target: UInt, _ indirect: Bool, _ result: inout UnsafeRawPointer?
 ) -> Int
 
 /// A generic argument, in the layout that `_swift_rt_getBoundGeneric` reads: 0 for `kind` is
@@ -223,42 +223,41 @@ private struct GenericArgument {
 
 @_silgen_name("_swift_rt_getBoundGeneric")
 private func getBoundGeneric(
-  _ descriptor: DescriptorPointer, _ arguments: UnsafePointer<GenericArgument>?, _ count: Int,
-  _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ descriptor: DescriptorPointer, _ arguments: Span<GenericArgument>,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getTypeDescriptor")
 private func getTypeDescriptor(
-  _ metadata: MetadataPointer, _ result: UnsafeMutablePointer<DescriptorPointer?>
+  _ metadata: MetadataPointer, _ result: inout DescriptorPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getDependentMember")
 private func getDependentMember(
-  _ base: MetadataPointer, _ protocolReference: ProtocolPointer,
-  _ name: UnsafePointer<UInt8>?, _ length: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ base: MetadataPointer, _ protocolReference: ProtocolPointer, _ name: Span<UInt8>,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getFunctionFull")
 private func getFunctionFull(
-  _ parameters: UnsafePointer<FunctionParameter>?, _ count: Int,
-  _ function: UnsafePointer<FunctionDescription>, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ parameters: Span<FunctionParameter>, _ function: inout FunctionDescription,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getNominalByName")
 private func getNominalByName(
-  _ components: UnsafePointer<Component>?, _ count: Int,
-  _ arguments: UnsafePointer<GenericArgument>?, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ components: Span<Component>, _ arguments: Span<GenericArgument>,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getProtocolByName")
 private func getProtocolByName(
-  _ components: UnsafePointer<Component>?, _ count: Int,
-  _ result: UnsafeMutablePointer<ProtocolPointer?>
+  _ components: Span<Component>, _ result: inout ProtocolPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getConcurrencyDescriptor")
 private func getConcurrencyDescriptor(
-  _ index: Int, _ result: UnsafeMutablePointer<UnsafeRawPointer?>
+  _ index: Int, _ result: inout UnsafeRawPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_isOpaqueDescriptorRef")
@@ -266,63 +265,61 @@ private func isOpaqueDescriptorRef(_ target: UInt, _ indirect: Bool) -> Bool
 
 @_silgen_name("_swift_rt_getFixedArray")
 private func getFixedArray(
-  _ count: Int, _ element: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ count: Int, _ element: MetadataPointer, _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getExtendedExistential")
 private func getExtendedExistential(
-  _ shape: UInt, _ unique: Bool, _ arguments: UnsafePointer<MetadataPointer>?, _ count: Int,
-  _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ shape: UInt, _ unique: Bool, _ arguments: Span<MetadataPointer>,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getOpaque")
 private func getOpaque(
-  _ target: UInt, _ indirect: Bool, _ arguments: UnsafePointer<GenericArgument>?, _ count: Int,
-  _ ordinal: UInt, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ target: UInt, _ indirect: Bool, _ arguments: Span<GenericArgument>, _ ordinal: UInt,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getPack")
-private func getPack(
-  _ elements: UnsafePointer<MetadataPointer>?, _ count: Int,
-  _ result: UnsafeMutablePointer<PackPointer?>
-) -> Int
+private func getPack(_ elements: Span<MetadataPointer>, _ result: inout PackPointer?) -> Int
 
-@_silgen_name("_swift_rt_getPackElements")
-private func getPackElements(
-  _ pack: PackPointer, _ elements: UnsafeMutablePointer<MetadataPointer?>?, _ capacity: Int
-) -> Int
+/// How many elements a pack has, or -1
+@_silgen_name("_swift_rt_getPackCount")
+private func getPackCount(_ pack: PackPointer) -> Int
+
+/// The metadata of an element of a pack
+@_silgen_name("_swift_rt_getPackElement")
+private func getPackElement(_ pack: PackPointer, _ index: Int) -> MetadataPointer?
 
 @_silgen_name("_swift_rt_substGenericParameter")
 private func substGenericParameter(
   _ substitution: UnsafeRawPointer, _ depth: UInt32, _ index: UInt32,
-  _ result: UnsafeMutablePointer<UnsafeRawPointer?>
+  _ result: inout UnsafeRawPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getProtocolFromRef")
 private func getProtocolFromRef(
-  _ target: UInt, _ indirect: Bool, _ result: UnsafeMutablePointer<ProtocolPointer?>
+  _ target: UInt, _ indirect: Bool, _ result: inout ProtocolPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getProtocolComposition")
 private func getProtocolComposition(
-  _ protocols: UnsafePointer<ProtocolPointer>?, _ count: Int, _ superclass: MetadataPointer?,
-  _ classBound: Bool, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ protocols: Span<ProtocolPointer>, _ superclass: MetadataPointer?, _ classBound: Bool,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getFunction")
 private func getFunction(
-  _ parameters: UnsafePointer<MetadataPointer>?, _ count: Int, _ result: MetadataPointer,
-  _ options: UInt32, _ resultPointer: UnsafeMutablePointer<MetadataPointer?>
+  _ parameters: Span<MetadataPointer>, _ result: MetadataPointer, _ options: UInt32,
+  _ resultPointer: inout MetadataPointer?
 ) -> Int
 
 @_silgen_name("_swift_rt_getMetatype")
-private func getMetatype(
-  _ instance: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
-) -> Int
+private func getMetatype(_ instance: MetadataPointer, _ result: inout MetadataPointer?) -> Int
 
 @_silgen_name("_swift_rt_getExistentialMetatype")
 private func getExistentialMetatype(
-  _ instance: MetadataPointer, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ instance: MetadataPointer, _ result: inout MetadataPointer?
 ) -> Int
 
 /// A label of an element of a tuple, in the layout that `_swift_rt_getTuple` reads
@@ -333,8 +330,8 @@ private struct LabelReference {
 
 @_silgen_name("_swift_rt_getTuple")
 private func getTuple(
-  _ elements: UnsafePointer<MetadataPointer>?, _ labels: UnsafePointer<LabelReference>?,
-  _ count: Int, _ result: UnsafeMutablePointer<MetadataPointer?>
+  _ elements: Span<MetadataPointer>, _ labels: Span<LabelReference>,
+  _ result: inout MetadataPointer?
 ) -> Int
 
 /// How many contexts, and how many bytes of their names, the builder has room for on the stack of the
@@ -458,19 +455,19 @@ private struct NameStore {
     unsafe self.room = room
   }
 
-  mutating func add(_ bytes: UnsafeBufferPointer<UInt8>) -> Int {
+  mutating func add(_ bytes: Span<UInt8>) -> Int {
     if inRoom + bytes.count <= room.count {
       let start = inRoom
-      unsafe UnsafeMutableRawBufferPointer(rebasing: UnsafeMutableRawBufferPointer(room)[start...])
-        .copyMemory(from: UnsafeRawBufferPointer(bytes))
+      var destination = unsafe room.mutableSpan
+      for k in 0..<bytes.count { destination[start + k] = bytes[k] }
       inRoom += bytes.count
       return start
     }
     if spillCount + bytes.count > spillCapacity { grow(toHold: spillCount + bytes.count) }
     let start = room.count + spillCount
-    if let base = bytes.baseAddress {
-      unsafe spill.unsafelyUnwrapped.advanced(by: spillCount).update(from: base, count: bytes.count)
-    }
+    let heap = unsafe UnsafeMutableBufferPointer(start: spill, count: spillCapacity)
+    var destination = unsafe heap.mutableSpan
+    for k in 0..<bytes.count { destination[spillCount + k] = bytes[k] }
     spillCount += bytes.count
     return start
   }
@@ -647,12 +644,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private mutating func addContext(
     kind: ContextKind, parent: Int, name: borrowing _Demangler.Name
   ) -> BuiltValue? {
-    var start = 0
-    var length = 0
-    name.span.withUnsafeBufferPointer { buffer in
-      start = names.add(buffer)
-      length = buffer.count
-    }
+    let start = names.add(name.span)
+    let length = name.span.count
     contexts.append(Context(kind: kind, parent: parent, nameStart: start, nameLength: length))
     contextCount += 1
     return .context(contextCount - 1)
@@ -843,21 +836,17 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return result
   }
 
-  /// The metadata of the elements of a pack, which is as many as it is in the C++ lookup, which
-  /// has no limit
+  /// The metadata of the elements of a pack
   private func packElements(_ pack: PackPointer) -> [MetadataPointer]? {
-    return withUnsafeTemporaryAllocation(of: MetadataPointer?.self, capacity: 64) { buffer in
-      let count = unsafe getPackElements(pack, buffer.baseAddress, 64)
-      guard count >= 0 else { return nil }
-      var elements: [MetadataPointer] = []
-      var i = 0
-      while i < count {
-        guard let element = unsafe buffer[i] else { return nil }
-        elements.append(element)
-        i += 1
-      }
-      return elements
+    let count = unsafe getPackCount(pack)
+    guard count >= 0 else { return nil }
+    var elements: [MetadataPointer] = []
+    elements.reserveCapacity(count)
+    for index in 0..<count {
+      guard let element = unsafe getPackElement(pack, index) else { return nil }
+      elements.append(element)
     }
+    return elements
   }
 
   /// The metadata that each element of a list is for a type that has them, in which a pack that
@@ -889,46 +878,40 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   /// What a context is without generic arguments: the metadata of a type, or the protocol
   private func resolve(context index: Int) -> BuiltValue? {
-    let none = unsafe UnsafeBufferPointer<BuiltValue>(start: nil, count: 0)
-    let noLevels = unsafe UnsafeBufferPointer<Int>(start: nil, count: 0)
     if context(index).kind == .protocol {
-      return withComponents(of: index, arguments: none, levels: noLevels) { components, _, count in
+      return withComponents(of: index, arguments: Span(), levels: Span()) { components, _ in
         var result: ProtocolPointer? = nil
-        guard unsafe getProtocolByName(components, count, &result) == 0, let result else { return nil }
+        guard unsafe getProtocolByName(components, &result) == 0, let result else { return nil }
         return BuiltValue(result)
       }
     }
-    return makeNamed(index, arguments: none, levels: noLevels)
+    return makeNamed(index, arguments: Span(), levels: Span())
   }
 
   /// The metadata of a type that is found by its name, in which each type that it is in has the
   /// arguments of a level: `levels` is how many each of them has, from the outermost, and the
   /// innermost types have them if there are fewer levels than types
   private func makeNamed(
-    _ index: Int, arguments: UnsafeBufferPointer<BuiltValue>, levels: UnsafeBufferPointer<Int>
+    _ index: Int, arguments: Span<BuiltValue>, levels: Span<Int>
   ) -> BuiltValue? {
     return withComponents(of: index, arguments: arguments, levels: levels) {
-      components, arguments, count in
+      components, arguments in
       var result: MetadataPointer? = nil
-      guard unsafe getNominalByName(components, count, arguments, &result) == 0, let result
+      guard unsafe getNominalByName(components, arguments, &result) == 0, let result
       else { return nil }
       return BuiltValue(result)
     }
   }
 
   private func makeNamed(_ index: Int, arguments: [BuiltValue], levels: [Int]) -> BuiltValue? {
-    return arguments.withUnsafeBufferPointer { arguments in
-      levels.withUnsafeBufferPointer { levels in
-        makeNamed(index, arguments: arguments, levels: levels)
-      }
-    }
+    return makeNamed(index, arguments: arguments.span, levels: levels.span)
   }
 
   /// Calls `body` with the contexts from the module to the one at `index`, as the runtime reads them, and
   /// the arguments of them
   private func withComponents(
-    of index: Int, arguments: UnsafeBufferPointer<BuiltValue>, levels: UnsafeBufferPointer<Int>,
-    _ body: (UnsafePointer<Component>?, UnsafePointer<GenericArgument>?, Int) -> BuiltValue?
+    of index: Int, arguments: Span<BuiltValue>, levels: Span<Int>,
+    _ body: (Span<Component>, Span<GenericArgument>) -> BuiltValue?
   ) -> BuiltValue? {
     let depth = depth(of: index)
     guard levels.count < depth else { return nil }
@@ -936,39 +919,45 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     while context(root).parent >= 0 { root = context(root).parent }
     guard context(root).kind == .module else { return nil }
     var total = 0
-    for level in levels {
-      guard level >= 0 else { return nil }
-      total += level
+    for i in 0..<levels.count {
+      guard levels[i] >= 0 else { return nil }
+      total += levels[i]
     }
     guard total == arguments.count else { return nil }
 
     return names.withPointers { pointer in
-      withUnsafeTemporaryAllocation(of: Component.self, capacity: depth) { components in
-      withUnsafeTemporaryAllocation(
-        of: GenericArgument.self, capacity: max(arguments.count, 1)
-      ) { converted in
-        var i = 0
-        while i < arguments.count {
+      withTemporaryAllocation(
+        of: GenericArgument.self, capacity: arguments.count
+      ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
+        for i in 0..<arguments.count {
           guard let argument = genericArgument(of: arguments[i]) else { return nil }
-          unsafe converted[i] = argument
-          i += 1
+          converted.append(argument)
         }
-        // The innermost level is for the innermost type
-        var current = index
-        var position = depth - 1
-        while position >= 0 {
-          let link = context(current)
-          let level = levels.count - (depth - position)
-          let count = position > 0 && level >= 0 ? levels[level] : 0
-          unsafe components[position] = Component(
-            kind: link.kind,
-            name: link.nameLength == 0 ? nil : pointer(link.nameStart),
-            length: link.nameLength, argumentCount: count)
-          current = link.parent
-          position -= 1
+        // The contexts, from the innermost, which are used from the outermost
+        return withTemporaryAllocation(
+          of: Int.self, capacity: depth
+        ) { (chain: inout OutputSpan<Int>) -> BuiltValue? in
+          var current = index
+          while current >= 0 {
+            chain.append(current)
+            current = context(current).parent
+          }
+          return withTemporaryAllocation(
+            of: Component.self, capacity: depth
+          ) { (components: inout OutputSpan<Component>) -> BuiltValue? in
+            // The innermost level is for the innermost type
+            for position in 0..<depth {
+              let link = context(chain[depth - 1 - position])
+              let level = levels.count - (depth - position)
+              let count = position > 0 && level >= 0 ? levels[level] : 0
+              components.append(Component(
+                kind: link.kind,
+                name: link.nameLength == 0 ? nil : pointer(link.nameStart),
+                length: link.nameLength, argumentCount: count))
+            }
+            return body(components.span, converted.span)
+          }
         }
-        return body(components.baseAddress, converted.baseAddress, depth)
-      }
       }
     }
   }
@@ -988,17 +977,18 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   private func makeBound(_ descriptor: BuiltValue, _ arguments: [BuiltValue]) -> BuiltValue? {
     guard case .descriptor(let descriptor) = descriptor else { return nil }
-    var converted: [GenericArgument] = []
-    for argument in arguments {
-      guard let argument = genericArgument(of: argument) else { return nil }
-      converted.append(argument)
+    return withTemporaryAllocation(
+      of: GenericArgument.self, capacity: arguments.count
+    ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
+      for argument in arguments {
+        guard let argument = genericArgument(of: argument) else { return nil }
+        converted.append(argument)
+      }
+      var result: MetadataPointer? = nil
+      guard unsafe getBoundGeneric(descriptor, converted.span, &result) == 0, let result
+      else { return nil }
+      return BuiltValue(result)
     }
-    var result: MetadataPointer? = nil
-    let status = converted.withUnsafeBufferPointer { buffer in
-      unsafe getBoundGeneric(descriptor, buffer.baseAddress, buffer.count, &result)
-    }
-    guard status == 0, let result else { return nil }
-    return BuiltValue(result)
   }
 
   private func makeTuple(_ elements: [BuiltValue], _ labels: [[UInt8]?]) -> BuiltValue? {
@@ -1015,17 +1005,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     }
     let metadata = types.map { $0.metadata }
     var result: MetadataPointer? = nil
-    let status = metadata.withUnsafeBufferPointer { metadata in
-      bytes.withUnsafeBufferPointer { bytes in
-        let references = spans.map { span in
-          unsafe LabelReference(
-            start: span.length == 0 ? nil : bytes.baseAddress.map { $0 + span.offset },
-            length: span.length)
-        }
-        return references.withUnsafeBufferPointer { references in
-          unsafe getTuple(metadata.baseAddress, references.baseAddress, metadata.count, &result)
-        }
+    let status = bytes.withUnsafeBufferPointer { bytes in
+      let references = spans.map { span in
+        unsafe LabelReference(
+          start: span.length == 0 ? nil : bytes.baseAddress.map { $0 + span.offset },
+          length: span.length)
       }
+      return unsafe getTuple(metadata.span, references.span, &result)
     }
     guard status == 0, let result else { return nil }
     return BuiltValue(result)
@@ -1052,10 +1038,9 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       bits: shape.bits.rawValue)
     let converted = types.map { FunctionParameter(type: $0.metadata, flags: flags[$0.index]) }
     var made: MetadataPointer? = nil
-    let status = converted.withUnsafeBufferPointer { converted in
-      unsafe getFunctionFull(converted.baseAddress, converted.count, &description, &made)
+    guard unsafe getFunctionFull(converted.span, &description, &made) == 0, let made else {
+      return nil
     }
-    guard status == 0, let made else { return nil }
     return BuiltValue(made)
   }
 
@@ -1080,20 +1065,17 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       let protocolReference = evaluate(protocolValue, lane: nil)?.protocolReference
     else { return nil }
     var result: MetadataPointer? = nil
-    let status = name.withUnsafeBufferPointer { bytes in
-      unsafe getDependentMember(base, protocolReference, bytes.baseAddress, bytes.count, &result)
-    }
-    guard status == 0, let result else { return nil }
+    guard unsafe getDependentMember(base, protocolReference, name.span, &result) == 0, let result
+    else { return nil }
     return BuiltValue(result)
   }
 
   /// The existential type of one protocol
   private func composition(of protocolReference: ProtocolPointer) -> MetadataPointer? {
+    let one: InlineArray<1, ProtocolPointer> = [protocolReference]
     var result: MetadataPointer? = nil
-    let status = withUnsafePointer(to: protocolReference) { reference in
-      unsafe getProtocolComposition(reference, 1, nil, false, &result)
-    }
-    return status == 0 ? result : nil
+    guard unsafe getProtocolComposition(one.span, nil, false, &result) == 0 else { return nil }
+    return result
   }
 
   /// The existential type of the protocols of a list of values, which have to be protocols, which is
@@ -1101,17 +1083,15 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func composition(
     of list: borrowing _Demangler.List<BuiltValue>, superclass: MetadataPointer?, classBound: Bool
   ) -> MetadataPointer? {
-    let count = list.count
-    return withUnsafeTemporaryAllocation(of: ProtocolPointer.self, capacity: max(count, 1)) { protocols in
-      var i = 0
-      while i < count {
+    return withTemporaryAllocation(
+      of: ProtocolPointer.self, capacity: list.count
+    ) { (protocols: inout OutputSpan<ProtocolPointer>) -> MetadataPointer? in
+      for i in 0..<list.count {
         guard let reference = evaluate(list[i], lane: nil)?.protocolReference else { return nil }
-        unsafe protocols[i] = reference
-        i += 1
+        protocols.append(reference)
       }
       var result: MetadataPointer? = nil
-      guard unsafe getProtocolComposition(
-        protocols.baseAddress, count, superclass, classBound, &result) == 0
+      guard unsafe getProtocolComposition(protocols.span, superclass, classBound, &result) == 0
       else { return nil }
       return result
     }
@@ -1192,10 +1172,8 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   private func makePack(_ elements: [MetadataPointer]) -> PackPointer? {
     var result: PackPointer? = nil
-    let status = elements.withUnsafeBufferPointer { buffer in
-      unsafe getPack(buffer.baseAddress, buffer.count, &result)
-    }
-    return status == 0 ? result : nil
+    guard unsafe getPack(elements.span, &result) == 0 else { return nil }
+    return result
   }
 
   mutating func builtinFixedArray(count: BuiltValue, element: BuiltValue) -> BuiltValue? {
@@ -1220,17 +1198,16 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     shape: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
     guard case .shape(let shape) = shape else { return nil }
-    let count = arguments.count
-    return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { metadata in
-      var i = 0
-      while i < count {
+    return withTemporaryAllocation(
+      of: MetadataPointer.self, capacity: arguments.count
+    ) { (metadata: inout OutputSpan<MetadataPointer>) -> BuiltValue? in
+      for i in 0..<arguments.count {
         guard let argument = type(of: arguments[i]) else { return nil }
-        unsafe metadata[i] = argument
-        i += 1
+        metadata.append(argument)
       }
       var result: MetadataPointer? = nil
       guard unsafe getExtendedExistential(
-        shape.address, shape.isUnique, metadata.baseAddress, count, &result) == 0, let result
+        shape.address, shape.isUnique, metadata.span, &result) == 0, let result
       else { return nil }
       return BuiltValue(result)
     }
@@ -1255,33 +1232,31 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 
   private func opaque(
-    _ decl: BuiltValue, arguments: UnsafeBufferPointer<GenericArgument>, _ index: Int
+    _ decl: BuiltValue, arguments: Span<GenericArgument>, _ index: Int
   ) -> BuiltValue? {
     guard case .opaqueDescriptor(let reference) = decl, index >= 0 else { return nil }
     var result: MetadataPointer? = nil
     guard unsafe getOpaque(
-      reference.address, reference.isIndirect, arguments.baseAddress, arguments.count, UInt(index),
-      &result) == 0, let result
+      reference.address, reference.isIndirect, arguments, UInt(index), &result) == 0, let result
     else { return nil }
     return BuiltValue(result)
   }
 
   mutating func opaqueType(decl: BuiltValue, index: Int) -> BuiltValue? {
-    return opaque(decl, arguments: unsafe UnsafeBufferPointer(start: nil, count: 0), index)
+    return opaque(decl, arguments: Span(), index)
   }
 
   mutating func opaqueTypeWithArguments(
     decl: BuiltValue, arguments: borrowing _Demangler.GenericArguments<BuiltValue>, index: Int
   ) -> BuiltValue? {
-    let count = arguments.arguments.count
-    return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: max(count, 1)) { converted in
-      var i = 0
-      while i < count {
+    return withTemporaryAllocation(
+      of: GenericArgument.self, capacity: arguments.arguments.count
+    ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
+      for i in 0..<arguments.arguments.count {
         guard let argument = genericArgument(of: arguments.arguments[i]) else { return nil }
-        unsafe converted[i] = argument
-        i += 1
+        converted.append(argument)
       }
-      return opaque(decl, arguments: unsafe UnsafeBufferPointer(rebasing: converted[0..<count]), index)
+      return opaque(decl, arguments: converted.span, index)
     }
   }
 
@@ -1297,19 +1272,16 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func bound(
     descriptor: BuiltValue, arguments: borrowing _Demangler.List<BuiltValue>
   ) -> BuiltValue? {
-    let count = arguments.count
     guard case .descriptor(let descriptor) = descriptor else { return nil }
-    return withUnsafeTemporaryAllocation(of: GenericArgument.self, capacity: max(count, 1)) { converted in
-      var i = 0
-      while i < count {
-        let argument = arguments[i]
-        guard let converted_ = genericArgument(of: argument) else { return nil }
-        unsafe converted[i] = converted_
-        i += 1
+    return withTemporaryAllocation(
+      of: GenericArgument.self, capacity: arguments.count
+    ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
+      for i in 0..<arguments.count {
+        guard let argument = genericArgument(of: arguments[i]) else { return nil }
+        converted.append(argument)
       }
       var result: MetadataPointer? = nil
-      guard unsafe getBoundGeneric(descriptor, converted.baseAddress, count, &result) == 0,
-        let result
+      guard unsafe getBoundGeneric(descriptor, converted.span, &result) == 0, let result
       else { return nil }
       return BuiltValue(result)
     }
@@ -1323,18 +1295,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         return record(.named(
           context: context, arguments: values(of: arguments), levels: [arguments.count]))
       }
-      let count = arguments.count
-      return withUnsafeTemporaryAllocation(of: BuiltValue.self, capacity: max(count, 1)) { copy in
-        var i = 0
-        while i < count {
-          unsafe copy[i] = arguments[i]
-          i += 1
-        }
-        return withUnsafePointer(to: count) { level in
-          makeNamed(
-            context, arguments: unsafe UnsafeBufferPointer(rebasing: copy[0..<count]),
-            levels: unsafe UnsafeBufferPointer(start: level, count: 1))
-        }
+      return withTemporaryAllocation(
+        of: BuiltValue.self, capacity: arguments.count
+      ) { (copy: inout OutputSpan<BuiltValue>) -> BuiltValue? in
+        for i in 0..<arguments.count { copy.append(arguments[i]) }
+        let level: InlineArray<1, Int> = [arguments.count]
+        return makeNamed(context, arguments: copy.span, levels: level.span)
       }
     }
     if isDeferred(arguments) {
@@ -1362,23 +1328,15 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
           context: context, arguments: values(of: arguments.arguments),
           levels: levels(of: arguments.levels)))
       }
-      let count = arguments.arguments.count
-      let levelCount = arguments.levels.count
-      return withUnsafeTemporaryAllocation(of: BuiltValue.self, capacity: max(count, 1)) { copy in
-        withUnsafeTemporaryAllocation(of: Int.self, capacity: max(levelCount, 1)) { levels in
-          var i = 0
-          while i < count {
-            unsafe copy[i] = arguments.arguments[i]
-            i += 1
-          }
-          i = 0
-          while i < levelCount {
-            unsafe levels[i] = arguments.levels[i]
-            i += 1
-          }
-          return makeNamed(
-            context, arguments: unsafe UnsafeBufferPointer(rebasing: copy[0..<count]),
-            levels: unsafe UnsafeBufferPointer(rebasing: levels[0..<levelCount]))
+      return withTemporaryAllocation(
+        of: BuiltValue.self, capacity: arguments.arguments.count
+      ) { (copy: inout OutputSpan<BuiltValue>) -> BuiltValue? in
+        withTemporaryAllocation(
+          of: Int.self, capacity: arguments.levels.count
+        ) { (levels: inout OutputSpan<Int>) -> BuiltValue? in
+          for i in 0..<arguments.arguments.count { copy.append(arguments.arguments[i]) }
+          for i in 0..<arguments.levels.count { levels.append(arguments.levels[i]) }
+          return makeNamed(context, arguments: copy.span, levels: levels.span)
         }
       }
     }
@@ -1628,16 +1586,15 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     if shape.bits.contains(.throws) { options |= 2 }
     if shape.bits.contains(.sendable) { options |= 4 }
     guard let resultType = type(of: signature.result) else { return nil }
-    return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { types in
-      var i = 0
-      while i < count {
+    return withTemporaryAllocation(
+      of: MetadataPointer.self, capacity: count
+    ) { (types: inout OutputSpan<MetadataPointer>) -> BuiltValue? in
+      for i in 0..<count {
         guard let element = type(of: signature.parameters[i].type) else { return nil }
-        unsafe types[i] = element
-        i += 1
+        types.append(element)
       }
       var result: MetadataPointer? = nil
-      guard unsafe getFunction(types.baseAddress, count, resultType, options, &result) == 0,
-        let result
+      guard unsafe getFunction(types.span, resultType, options, &result) == 0, let result
       else { return nil }
       return BuiltValue(result)
     }
@@ -1678,26 +1635,26 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       if isDeferred { return record(.tuple(elements: types, labels: labels)) }
       return makeTuple(types, labels)
     }
-    return withUnsafeTemporaryAllocation(of: MetadataPointer.self, capacity: max(count, 1)) { types in
-      withUnsafeTemporaryAllocation(of: LabelReference.self, capacity: max(count, 1)) { labels in
-        var i = 0
-        while i < count {
+    return withTemporaryAllocation(
+      of: MetadataPointer.self, capacity: count
+    ) { (types: inout OutputSpan<MetadataPointer>) -> BuiltValue? in
+      withTemporaryAllocation(
+        of: LabelReference.self, capacity: count
+      ) { (labels: inout OutputSpan<LabelReference>) -> BuiltValue? in
+        for i in 0..<count {
           guard let element = type(of: elements[i].type) else { return nil }
-          unsafe types[i] = element
+          types.append(element)
           switch elements[i].label {
             case .some(let name):
               name.span.withUnsafeBufferPointer { bytes in
-                unsafe labels[i] = LabelReference(start: bytes.baseAddress, length: bytes.count)
+                labels.append(unsafe LabelReference(start: bytes.baseAddress, length: bytes.count))
               }
             case .none:
-              unsafe labels[i] = LabelReference(start: nil, length: 0)
+              labels.append(LabelReference(start: nil, length: 0))
           }
-          i += 1
         }
         var result: MetadataPointer? = nil
-        guard unsafe getTuple(types.baseAddress, labels.baseAddress, count, &result) == 0,
-          let result
-        else { return nil }
+        guard unsafe getTuple(types.span, labels.span, &result) == 0, let result else { return nil }
         return BuiltValue(result)
       }
     }
