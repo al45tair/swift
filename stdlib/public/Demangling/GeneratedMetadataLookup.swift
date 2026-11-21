@@ -380,18 +380,42 @@ private enum ContextKind: UInt {
   case `extension` = 7
 }
 
-/// A module, or a type or protocol in a module or in another type, that is found by its name
+/// A module, or a type or protocol in a module or in another type, that is found by its name.  What
+/// it keeps are 32-bit numbers, so that the room for 32 of them fits in the 1,024 bytes that
+/// `withUnsafeTemporaryAllocation` keeps on the stack: a bigger one would have it on the heap, for
+/// every lookup.
 private struct Context {
   var kind: ContextKind
-  var parent: Int
+  private var _parent: Int32
+  private var _extended: Int32
+  private var _nameStart: Int32
+  private var _nameLength: Int32
+  private var _relatedStart: Int32
+  private var _relatedLength: Int32
+
+  init(
+    kind: ContextKind, parent: Int, extended: Int = -1, nameStart: Int, nameLength: Int,
+    relatedStart: Int = 0, relatedLength: Int = 0
+  ) {
+    self.kind = kind
+    _parent = Int32(truncatingIfNeeded: parent)
+    _extended = Int32(truncatingIfNeeded: extended)
+    _nameStart = Int32(truncatingIfNeeded: nameStart)
+    _nameLength = Int32(truncatingIfNeeded: nameLength)
+    _relatedStart = Int32(truncatingIfNeeded: relatedStart)
+    _relatedLength = Int32(truncatingIfNeeded: relatedLength)
+  }
+
+  /// What it is in, which is the index of a context, or -1 for a module
+  var parent: Int { Int(_parent) }
   /// What an extension extends, which is the index of a context, or -1
-  var extended: Int = -1
+  var extended: Int { Int(_extended) }
   /// Where its name is in the bytes that the builder keeps, and how long it is
-  var nameStart: Int
-  var nameLength: Int
+  var nameStart: Int { Int(_nameStart) }
+  var nameLength: Int { Int(_nameLength) }
   /// The tag of a name that is of a related entity, which is where it is and how long it is, or none
-  var relatedStart: Int = 0
-  var relatedLength: Int = 0
+  var relatedStart: Int { Int(_relatedStart) }
+  var relatedLength: Int { Int(_relatedLength) }
 }
 
 /// A context in the layout that `_swift_rt_getNominalByName` reads, which has `kind` as the
