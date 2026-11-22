@@ -299,7 +299,8 @@ public:
   /// says, with the writer that is generated from the grammar.  It returns
   /// false if the writer can't write it.
   bool _swift_generatedMangledName(Demangle::NodePointer node,
-                                   std::string &name);
+                                   std::string &name,
+                                   const char **why = nullptr);
 #endif
 
   /// Build the demangling for the generic type that's created by specializing

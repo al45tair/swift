@@ -990,18 +990,20 @@ intptr_t _swift_generatedWriteMangledName(const uintptr_t *operations, size_t co
 namespace {
 enum GeneratedOperation : uintptr_t {
   OpModule, OpNominal, OpProtocol, OpExtension, OpBound, OpNested, OpTuple, OpMetatype,
-  OpExistentialMetatype, OpComposition
+  OpExistentialMetatype, OpComposition, OpTypeAlias
 };
 
 struct GeneratedReplay {
   llvm::SmallVector<uintptr_t, 64> ops;
   bool ok = true;
   unsigned depth = 0;
+  /// What the first thing that can't be replayed is, for the log
+  const char *why = nullptr;
 
   void name(StringRef text) {
     for (unsigned char byte : text)
       if (byte >= 0x80)
-        ok = false;
+        ok = false, why = why ? why : "a name that isn't ASCII";
     ops.push_back(reinterpret_cast<uintptr_t>(text.data()));
     ops.push_back(text.size());
   }
@@ -1022,6 +1024,8 @@ struct GeneratedReplay {
       return;
     }
     replayNode(node, levels);
+    if (!ok && !why)
+      why = Demangle::getNodeKindString(node->getKind());
     --depth;
   }
 
@@ -1052,6 +1056,13 @@ struct GeneratedReplay {
       ops.push_back(0);
       return name(node->getChild(1)->getText());
     }
+    case Node::Kind::TypeAlias:
+      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
+        return void(ok = false);
+      replay(node->getChild(0), levels);
+      ops.push_back(OpTypeAlias);
+      ops.push_back(0);
+      return name(node->getChild(1)->getText());
     case Node::Kind::Protocol:
       if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
         return void(ok = false);
@@ -1161,16 +1172,22 @@ struct GeneratedReplay {
 };
 } // namespace
 
-bool swift::_swift_generatedMangledName(NodePointer node, std::string &name) {
+bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
+                                        const char **why) {
   GeneratedReplay replay;
   replay.replay(node, nullptr);
+  if (why)
+    *why = replay.why;
   if (!replay.ok || replay.ops.empty())
     return false;
   char buffer[256];
   auto length = _swift_generatedWriteMangledName(replay.ops.data(), replay.ops.size(), buffer,
                                                  sizeof(buffer));
-  if (length < 0)
+  if (length < 0) {
+    if (why)
+      *why = "the writer";
     return false;
+  }
   if ((size_t)length <= sizeof(buffer)) {
     name.assign(buffer, length);
     return true;

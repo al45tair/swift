@@ -39,6 +39,8 @@ private enum Operation: UInt {
   /// A composition of protocols: how many, and a kind: 0 for just them, 1 for `AnyObject` too and 2 for
   /// a superclass, which is the value after them
   case composition = 9
+  /// A type alias: how its name is written, and the name; the context is the value before it
+  case typeAlias = 10
 }
 
 @available(SwiftStdlib 6.4, *)
@@ -104,6 +106,11 @@ private struct Decoder {
           var other: String? = nil
           if style == 1 { other = readName() }
           make(.protocol, [.value(parent), declaration(0, name: name, other: other)])
+        case .typeAlias:
+          guard let style = next(), let name = readName(), let parent = pop() else { return nil }
+          var other: String? = nil
+          if style == 1 { other = readName() }
+          make(.typeAlias, [.value(parent), declaration(0, name: name, other: other)])
         case .extension:
           guard let module = pop(), let extended = pop() else { return nil }
           make(.extensionContext, [.value(extended), .value(module)])

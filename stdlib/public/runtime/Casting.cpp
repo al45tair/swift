@@ -267,10 +267,14 @@ swift::swift_getMangledTypeName(const Metadata *type) {
     bool generated = false;
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
     auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME();
+    const char *why = nullptr;
     if (mode)
-      generated = _swift_generatedMangledName(demangling, name);
-    if (mode >= 3)
+      generated = _swift_generatedMangledName(demangling, name, &why);
+    if (mode >= 3) {
       countGeneratedMangledName(generated);
+      if (!generated)
+        logGeneratedMangledName("left to the remangler: %s\n", why ? why : "the writer");
+    }
 #else
     constexpr unsigned mode = 0;
 #endif
