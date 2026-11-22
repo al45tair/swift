@@ -32,6 +32,14 @@
 #include "SwiftValue.h"
 #endif
 
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+/// How many metatypes a type expression has around its generic parameter, which is in
+/// `GeneratedMetadataLookup.swift`: it is negative if the name isn't that, and -2 if it can't be read
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedShapeExpressionMetatypes(const char *name,
+                                                  size_t length);
+#endif
+
 using namespace swift;
 using namespace hashable_support;
 
@@ -2332,30 +2340,52 @@ static DynamicCastResult tryCastToExtendedExistential(
   // structure as possible so we can reach the type metadata for the 'Self'
   // parameter.
   if (destExistentialShape->Flags.hasTypeExpression()) {
-    Demangler dem;
-    auto *node = dem.demangleType(destExistentialShape->getTypeExpression()->name.get());
-    if (!node)
+    const char *expression = destExistentialShape->getTypeExpression()->name.get();
+    // How many metatypes the expression has around the generic parameter,
+    // which is negative if it isn't that
+    intptr_t metatypes = -2;
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+    metatypes = _swift_generatedShapeExpressionMetatypes(expression,
+                                                         strlen(expression));
+#endif
+#if !SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP ||                             \
+    defined(SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK)
+    if (metatypes == -2) {
+      Demangler dem;
+      auto *node = dem.demangleType(expression);
+      if (!node)
+        return DynamicCastResult::Failure;
+
+      metatypes = 0;
+      while (node->getKind() == Demangle::Node::Kind::Type &&
+             node->getNumChildren() &&
+             node->getChild(0)->getKind() == Demangle::Node::Kind::Metatype &&
+             node->getChild(0)->getNumChildren()) {
+        ++metatypes;
+        node = node->getChild(0)->getChild(0);
+      }
+
+      // Make sure the thing we've pulled out at the end is a dependent
+      // generic parameter.
+      if (!(node->getKind() == Demangle::Node::Kind::Type &&
+            node->getNumChildren() &&
+            node->getChild(0)->getKind() ==
+                Demangle::Node::Kind::DependentGenericParamType))
+        return DynamicCastResult::Failure;
+    }
+#endif
+    if (metatypes < 0)
       return DynamicCastResult::Failure;
 
-    while (node->getKind() == Demangle::Node::Kind::Type &&
-           node->getNumChildren() &&
-           node->getChild(0)->getKind() == Demangle::Node::Kind::Metatype &&
-           node->getChild(0)->getNumChildren()) {
+    // Unwrap as much metatype structure as the expression has, so we can
+    // reach the type metadata for the 'Self' parameter.
+    for (intptr_t i = 0; i < metatypes; ++i) {
       auto *metatypeMetadata = dyn_cast<MetatypeMetadata>(selfType);
       if (!metatypeMetadata)
         return DynamicCastResult::Failure;
 
       selfType = metatypeMetadata->InstanceType;
-      node = node->getChild(0)->getChild(0);
     }
-
-    // Make sure the thing we've pulled out at the end is a dependent
-    // generic parameter.
-    if (!(node->getKind() == Demangle::Node::Kind::Type &&
-          node->getNumChildren() &&
-          node->getChild(0)->getKind() ==
-              Demangle::Node::Kind::DependentGenericParamType))
-      return DynamicCastResult::Failure;
   }
 
   llvm::SmallVector<const void *, 4> allGenericArgsVec;

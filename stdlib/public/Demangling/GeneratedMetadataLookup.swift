@@ -2031,3 +2031,65 @@ internal func _swift_generatedGetTypeByMangledName(
   }
   }
 }
+
+/// What a type expression of an extended existential is built to: how many metatypes it has around
+/// a generic parameter, and whether what is in them is one
+@available(SwiftStdlib 6.4, *)
+private struct ShapeExpression: BitwiseCopyable {
+  var metatypes: Int32
+  var isParameter: Bool
+}
+
+/// Reads the type expression of an extended existential, which has to be a generic parameter with
+/// metatypes around it
+@available(SwiftStdlib 6.4, *)
+private struct ShapeExpressionBuilder: _Demangler.SimpleTypeBuilder {
+  typealias Value = ShapeExpression
+  typealias Address = UInt
+
+  func other() -> Value? { return nil }
+
+  mutating func genericParameter(depth: Int, index: Int) -> Value? {
+    return ShapeExpression(metatypes: 0, isParameter: true)
+  }
+
+  mutating func genericParameter(_ index: _Demangler.GenericParamIndex) -> Value? {
+    return ShapeExpression(metatypes: 0, isParameter: true)
+  }
+
+  mutating func metatype(_ instance: Value) -> Value? {
+    return ShapeExpression(metatypes: instance.metatypes + 1, isParameter: instance.isParameter)
+  }
+
+  mutating func metatype(_ instance: Value, representation: _Demangler.MetatypeRepr) -> Value? {
+    return metatype(instance)
+  }
+}
+
+/// How many metatypes the type expression of an extended existential has around its generic
+/// parameter, which `name`, `length` bytes, is the mangled name of.  It has the Swift calling
+/// convention, and `DynamicCast.cpp` declares it with `SWIFT_CC(swift)`.
+///
+/// - Returns: The number of metatypes, which can be zero, -1 if the name isn't metatypes around a
+///   generic parameter, and -2 if the name can't be read.
+@available(SwiftStdlib 6.4, *)
+@_silgen_name("_swift_generatedShapeExpressionMetatypes")
+@usableFromInline
+internal func _swift_generatedShapeExpressionMetatypes(
+  _ name: UnsafePointer<CChar>?,
+  _ length: Int
+) -> Int {
+  guard length > 0, let name = unsafe name else { return -1 }
+  let bytes = unsafe UnsafeBufferPointer(
+    start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
+  var builder = ShapeExpressionBuilder()
+  do throws(_Demangler.DemangleError) {
+    let value = unsafe try _Demangler.demangleType(bytes.span, builder: &builder)
+    return value.isParameter ? Int(value.metatypes) : -1
+  } catch {
+    switch error {
+      case .builderFailed, .unsupported: return -1
+      default: return -2
+    }
+  }
+}

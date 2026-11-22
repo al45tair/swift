@@ -3967,12 +3967,51 @@ swift_getTypeByMangledNameWithCxx(MetadataRequest request, StringRef typeName,
                                     substGenericParam, substWitnessTable);
 }
 
+/// A name that is only a reference to a metadata accessor function, which is called with the
+/// arguments of the lookup, as `swift_getTypeByMangledNodeImpl` does for the node of one.
+static bool lookUpAccessorFunctionReference(
+    StringRef typeName, const void *const *origArgumentVector,
+    TypeLookupErrorOr<TypeInfo> &out) {
+  size_t first = 0;
+  while (first < typeName.size() && typeName[first] == '\xff')
+    ++first;
+  if (typeName.size() - first != 5 || typeName[first] != '\x09')
+    return false;
+  // The offset is relative to where it is
+  const char *at = typeName.data() + first + 1;
+  int32_t offset;
+  memcpy(&offset, at, sizeof(offset));
+  uintptr_t pointer = resolveSymbolicReferenceOffset(
+      SymbolicReferenceKind::AccessorFunctionReference, Directness::Direct,
+      offset, at);
+  if (!pointer)
+    return false;
+#if SWIFT_PTRAUTH
+  // The pointer refers to an accessor function, which we need to sign.
+  pointer = (uintptr_t)ptrauth_sign_unauthenticated(
+      (void *)pointer, ptrauth_key_function_pointer, 0);
+#endif
+  auto accessorFn = (const Metadata *(*)(const void *const *))pointer;
+  auto type = accessorFn(origArgumentVector);
+  // The result may not really be type metadata, so it isn't checked: the
+  // accessor is responsible for completing it
+  out = TypeInfo{MetadataResponse{type, MetadataState::Complete},
+                 TypeReferenceOwnership()};
+  return true;
+}
+
 SWIFT_CC(swift)
 static TypeLookupErrorOr<TypeInfo>
 swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
                                const void *const *origArgumentVector,
                                SubstGenericParameterFn substGenericParam,
                                SubstDependentWitnessTableFn substWitnessTable) {
+  {
+    TypeLookupErrorOr<TypeInfo> accessed = TypeInfo();
+    if (lookUpAccessorFunctionReference(typeName, origArgumentVector, accessed))
+      return accessed;
+  }
+
   // Check whether this is the convenience syntax "ModuleName.ClassName".
   auto getDotPosForConvenienceSyntax = [&]() -> size_t {
     size_t dotPos = llvm::StringRef::npos;
