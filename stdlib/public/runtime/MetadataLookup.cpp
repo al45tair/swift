@@ -3755,16 +3755,170 @@ static void countGeneratedLookup(bool found) {
 }
 #endif
 
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+/// Looks the name up with the C++ lookup, as the tests of the generated lookup compare it with that.
+static TypeLookupErrorOr<TypeInfo> lookUpGeneratedLookupWithCxx(
+    MetadataRequest request, StringRef typeName,
+    const void *const *origArgumentVector,
+    const SubstGenericParameterFn &substGenericParam,
+    const SubstDependentWitnessTableFn &substWitnessTable) {
+  DemanglerForRuntimeTypeResolution<StackAllocatedDemangler<2048>> demangler;
+  NodePointer node = demangler.demangleTypeRef(typeName);
+  if (!node)
+    return TypeInfo();
+  return swift_getTypeByMangledNode(request, demangler, node, origArgumentVector,
+                                    substGenericParam, substWitnessTable);
+}
+
+/// Looks the name up with the generated lookup, which makes the metadata from what it reads.
+/// It returns false if it can't, which is for the C++ lookup to do.
+static bool tryGeneratedMetadataLookup(
+    MetadataRequest request, StringRef typeName,
+    const void *const *origArgumentVector,
+    const SubstGenericParameterFn &substGenericParam,
+    const SubstDependentWitnessTableFn &substWitnessTable, TypeInfo &out) {
+  auto lookUpWithCxx = [&] {
+    return lookUpGeneratedLookupWithCxx(request, typeName, origArgumentVector,
+                                        substGenericParam, substWitnessTable);
+  };
+  // Try the generated demangler first, which makes the metadata from what it
+  // reads, and says if it can't, which is for most of what there is.
+  //
+  // The Swift code asks for the metadata of some types, such as the existential type of a
+  // protocol, which are found by their mangled names, and so by this function.  Those are
+  // looked up by the C++ lookup, so that this doesn't ask itself.
+  // A name that is a reference to an accessor function is not demangled, but
+  // called, with the arguments of the lookup, which the C++ lookup does
+  size_t firstOperator = 0;
+  while (firstOperator < typeName.size() && typeName[firstOperator] == '\xff')
+    ++firstOperator;
+  auto mode = generatedLookupIsRunning ||
+                      (firstOperator < typeName.size() &&
+                       typeName[firstOperator] == '\x09')
+                  ? 0
+                  : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
+  if (mode) {
+    uintptr_t generated = 0;
+    uint8_t generatedOwnership = 0;
+    generatedLookupIsRunning = true;
+    intptr_t status = _swift_generatedGetTypeByMangledName(
+        typeName.data(), typeName.size(), &substGenericParam, &generated,
+        &generatedOwnership);
+    bool found = status == 0;
+    generatedLookupIsRunning = false;
+    if (mode >= 3) {
+      countGeneratedLookup(found);
+      if (!found) {
+        int reason = status == -2 ? 1 : 0;
+        if (status != -2) {
+          // Does the C++ lookup make it?  If not, nothing is left to do
+          auto result = lookUpWithCxx();
+          if (result.isError() || !result.getType() ||
+              !result.getType().getMetadata())
+            reason = 2;
+        }
+        logSkippedGeneratedLookup(typeName, reason);
+      }
+    }
+    if (mode >= 2 && status == -2) {
+      // A name that the generated demangler can't read has to be one that the
+      // other can't make a type of either
+      auto result = lookUpWithCxx();
+      if (!result.isError() && result.getType() &&
+          result.getType().getMetadata()) {
+        swift::fatalError(
+            0, "generated metadata lookup couldn't read '%.*s' (hex %s), which the "
+               "other found as %p\n",
+            (int)typeName.size(), typeName.data(),
+            generatedLookupHex(typeName).c_str(),
+            (const void *)result.getType().getMetadata());
+      }
+    }
+    if (found) {
+      auto *metadata = reinterpret_cast<const Metadata *>(generated);
+      TypeReferenceOwnership ownership;
+      if (generatedOwnership & 1)
+        ownership.setWeak();
+      if (generatedOwnership & 2)
+        ownership.setUnowned();
+      if (generatedOwnership & 4)
+        ownership.setUnmanaged();
+      TypeInfo info{swift_checkMetadataState(request, metadata), ownership};
+      if (mode >= 2) {
+        // Check it against the other, as a test
+        auto expected = lookUpWithCxx();
+        if (expected.isError() || !expected.getType() ||
+            expected.getType().getMetadata() != info.getMetadata() ||
+            expected.getType().getReferenceOwnership().isWeak() !=
+                ownership.isWeak() ||
+            expected.getType().getReferenceOwnership().isUnowned() !=
+                ownership.isUnowned() ||
+            expected.getType().getReferenceOwnership().isUnmanaged() !=
+                ownership.isUnmanaged()) {
+          swift::fatalError(
+              0, "generated metadata lookup of '%.*s' (hex %s) found %p (%s), "
+                 "which the other found as %p (%s)\n",
+              (int)typeName.size(), typeName.data(),
+              generatedLookupHex(typeName).c_str(),
+              (const void *)info.getMetadata(),
+              nameForMetadata(info.getMetadata()).c_str(),
+              expected.isError() ? nullptr
+                                 : (const void *)expected.getType().getMetadata(),
+              expected.isError() || !expected.getType()
+                  ? "none"
+                  : nameForMetadata(expected.getType().getMetadata()).c_str());
+        }
+      }
+      out = info;
+    return true;
+    }
+  }
+  return false;
+}
+
+#endif
+
+/// Looks the name up with the C++ lookup.  It is not inlined, so that the frame of the C++ demangler
+/// is made only when the generated lookup couldn't do it.
+SWIFT_CC(swift) SWIFT_NOINLINE
+static TypeLookupErrorOr<TypeInfo>
+swift_getTypeByMangledNameWithCxx(MetadataRequest request, StringRef typeName,
+                                  size_t dotPos,
+                                  const void *const *origArgumentVector,
+                                  const SubstGenericParameterFn &substGenericParam,
+                                  const SubstDependentWitnessTableFn &substWitnessTable) {
+  DemanglerForRuntimeTypeResolution<StackAllocatedDemangler<2048>> demangler;
+  NodePointer node;
+  if (dotPos != llvm::StringRef::npos) {
+    // Form a demangle tree for this class.
+    NodePointer classNode = demangler.createNode(Node::Kind::Class);
+    NodePointer moduleNode = demangler.createNode(Node::Kind::Module,
+                                                  typeName.substr(0, dotPos));
+    NodePointer nameNode = demangler.createNode(Node::Kind::Identifier,
+                                                typeName.substr(dotPos + 1));
+    classNode->addChild(moduleNode, demangler);
+    classNode->addChild(nameNode, demangler);
+
+    node = classNode;
+  } else {
+    // Demangle the type name.
+    node = demangler.demangleTypeRef(typeName);
+    if (!node) {
+      return TypeInfo();
+    }
+  }
+
+  return swift_getTypeByMangledNode(request, demangler, node,
+                                    origArgumentVector,
+                                    substGenericParam, substWitnessTable);
+}
+
 SWIFT_CC(swift)
 static TypeLookupErrorOr<TypeInfo>
 swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
                                const void *const *origArgumentVector,
                                SubstGenericParameterFn substGenericParam,
                                SubstDependentWitnessTableFn substWitnessTable) {
-  DemanglerForRuntimeTypeResolution<StackAllocatedDemangler<2048>> demangler;
-
-  NodePointer node;
-
   // Check whether this is the convenience syntax "ModuleName.ClassName".
   auto getDotPosForConvenienceSyntax = [&]() -> size_t {
     size_t dotPos = llvm::StringRef::npos;
@@ -3788,136 +3942,17 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
   };
 
   auto dotPos = getDotPosForConvenienceSyntax();
-  if (dotPos != llvm::StringRef::npos) {
-    // Form a demangle tree for this class.
-    NodePointer classNode = demangler.createNode(Node::Kind::Class);
-    NodePointer moduleNode = demangler.createNode(Node::Kind::Module,
-                                                  typeName.substr(0, dotPos));
-    NodePointer nameNode = demangler.createNode(Node::Kind::Identifier,
-                                                typeName.substr(dotPos + 1));
-    classNode->addChild(moduleNode, demangler);
-    classNode->addChild(nameNode, demangler);
-
-    node = classNode;
-  } else {
 #if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
-    // Try the generated demangler first, which makes the metadata from what it
-    // reads, and says if it can't, which is for most of what there is.
-    //
-    // The Swift code asks for the metadata of some types, such as the existential type of a
-    // protocol, which are found by their mangled names, and so by this function.  Those are
-    // looked up by the C++ lookup, so that this doesn't ask itself.
-    // A name that is a reference to an accessor function is not demangled, but
-    // called, with the arguments of the lookup, which the C++ lookup does
-    size_t firstOperator = 0;
-    while (firstOperator < typeName.size() && typeName[firstOperator] == '\xff')
-      ++firstOperator;
-    auto mode = generatedLookupIsRunning ||
-                        (firstOperator < typeName.size() &&
-                         typeName[firstOperator] == '\x09')
-                    ? 0
-                    : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
-    if (mode) {
-      uintptr_t generated = 0;
-      uint8_t generatedOwnership = 0;
-      generatedLookupIsRunning = true;
-      intptr_t status = _swift_generatedGetTypeByMangledName(
-          typeName.data(), typeName.size(), &substGenericParam, &generated,
-          &generatedOwnership);
-      bool found = status == 0;
-      generatedLookupIsRunning = false;
-      if (mode >= 3) {
-        countGeneratedLookup(found);
-        if (!found) {
-          int reason = status == -2 ? 1 : 0;
-          if (status != -2) {
-            // Does the C++ lookup make it?  If not, nothing is left to do
-            NodePointer other = demangler.demangleTypeRef(typeName);
-            auto result = other ? swift_getTypeByMangledNode(
-                                      request, demangler, other,
-                                      origArgumentVector, substGenericParam,
-                                      substWitnessTable)
-                                : TypeLookupErrorOr<TypeInfo>(TypeInfo());
-            if (result.isError() || !result.getType() ||
-                !result.getType().getMetadata())
-              reason = 2;
-          }
-          logSkippedGeneratedLookup(typeName, reason);
-        }
-      }
-      if (mode >= 2 && status == -2) {
-        // A name that the generated demangler can't read has to be one that the
-        // other can't make a type of either
-        NodePointer other = demangler.demangleTypeRef(typeName);
-        auto result = other ? swift_getTypeByMangledNode(
-                                  request, demangler, other, origArgumentVector,
-                                  substGenericParam, substWitnessTable)
-                            : TypeLookupErrorOr<TypeInfo>(TypeInfo());
-        if (!result.isError() && result.getType() &&
-            result.getType().getMetadata()) {
-          swift::fatalError(
-              0, "generated metadata lookup couldn't read '%.*s' (hex %s), which the "
-                 "other found as %p\n",
-              (int)typeName.size(), typeName.data(),
-              generatedLookupHex(typeName).c_str(),
-              (const void *)result.getType().getMetadata());
-        }
-      }
-      if (found) {
-        auto *metadata = reinterpret_cast<const Metadata *>(generated);
-        TypeReferenceOwnership ownership;
-        if (generatedOwnership & 1)
-          ownership.setWeak();
-        if (generatedOwnership & 2)
-          ownership.setUnowned();
-        if (generatedOwnership & 4)
-          ownership.setUnmanaged();
-        TypeInfo info{swift_checkMetadataState(request, metadata), ownership};
-        if (mode >= 2) {
-          // Check it against the other, as a test
-          NodePointer other = demangler.demangleTypeRef(typeName);
-          auto expected =
-              other ? swift_getTypeByMangledNode(request, demangler, other,
-                                                 origArgumentVector,
-                                                 substGenericParam,
-                                                 substWitnessTable)
-                    : TypeLookupErrorOr<TypeInfo>(TypeInfo());
-          if (expected.isError() || !expected.getType() ||
-              expected.getType().getMetadata() != info.getMetadata() ||
-              expected.getType().getReferenceOwnership().isWeak() !=
-                  ownership.isWeak() ||
-              expected.getType().getReferenceOwnership().isUnowned() !=
-                  ownership.isUnowned() ||
-              expected.getType().getReferenceOwnership().isUnmanaged() !=
-                  ownership.isUnmanaged()) {
-            swift::fatalError(
-                0, "generated metadata lookup of '%.*s' (hex %s) found %p (%s), "
-                   "which the other found as %p (%s)\n",
-                (int)typeName.size(), typeName.data(),
-                generatedLookupHex(typeName).c_str(),
-                (const void *)info.getMetadata(),
-                nameForMetadata(info.getMetadata()).c_str(),
-                expected.isError() ? nullptr
-                                   : (const void *)expected.getType().getMetadata(),
-                expected.isError() || !expected.getType()
-                    ? "none"
-                    : nameForMetadata(expected.getType().getMetadata()).c_str());
-          }
-        }
-        return info;
-      }
-    }
-#endif
-    // Demangle the type name.
-    node = demangler.demangleTypeRef(typeName);
-    if (!node) {
-      return TypeInfo();
-    }
+  if (dotPos == llvm::StringRef::npos) {
+    TypeInfo found;
+    if (tryGeneratedMetadataLookup(request, typeName, origArgumentVector,
+                                   substGenericParam, substWitnessTable, found))
+      return found;
   }
-
-  return swift_getTypeByMangledNode(request, demangler, node,
-                                    origArgumentVector,
-                                    substGenericParam, substWitnessTable);
+#endif
+  return swift_getTypeByMangledNameWithCxx(request, typeName, dotPos,
+                                           origArgumentVector, substGenericParam,
+                                           substWitnessTable);
 }
 
 /// Emit a warning when a type-by-name lookup failed, if failure logging is
