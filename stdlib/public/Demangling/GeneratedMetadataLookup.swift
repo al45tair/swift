@@ -859,6 +859,62 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   func other() -> BuiltValue? { return decline(.unsupported) }
 
   /// The metadata of what a value is, which for a protocol is the existential type of it
+  /// The pack that says how many elements something that is made for each element of a pack has: the
+  /// first pack that it is made of
+  private func countingPack(of value: BuiltValue) -> PackPointer? {
+    guard case .deferred(let index, _) = value else { return nil }
+    switch operations[index] {
+      case .parameter(let pack): return pack
+      case .member(let base, _, _): return countingPack(of: base)
+      case .metatype(let instance), .existentialMetatype(let instance): return countingPack(of: instance)
+      case .bound(_, let arguments), .named(_, let arguments, _):
+        for argument in arguments { if let pack = countingPack(of: argument) { return pack } }
+        return nil
+      case .tuple(let elements, _):
+        for element in elements { if let pack = countingPack(of: element) { return pack } }
+        return nil
+      case .function(let parameters, _, let result, _):
+        for parameter in parameters { if let pack = countingPack(of: parameter) { return pack } }
+        return countingPack(of: result)
+    }
+  }
+
+  /// What a name of a pack or of an integer is, as the bits that `MetadataPackOrValue` has: a pack has
+  /// its pointer, with the low bit set, and an integer is itself
+  func packOrValueBits(of value: BuiltValue, isValue: Bool) -> UInt? {
+    // Something that is made for each element of a pack, such as the associated type of each of them,
+    // is a pack of what is made
+    if !isValue, case .deferred(let index, _) = value {
+      if case .parameter = operations[index] {} else {
+        guard let counted = countingPack(of: value), let elements = packElements(counted) else {
+          return decline(.invalid)
+        }
+        var made: [MetadataPointer] = []
+        for lane in 0..<elements.count {
+          guard let element = evaluate(value, lane: lane), !element.isExpansion,
+            let metadata = type(of: element)
+          else { return decline(.invalid) }
+          made.append(metadata)
+        }
+        guard let pack = makePack(made) else { return nil }
+        return UInt(bitPattern: unsafe pack.rawValue)
+      }
+    }
+    guard let value = evaluate(value, lane: nil) else { return decline(.invalid) }
+    switch value {
+      case .integer(let integer) where isValue:
+        return UInt(bitPattern: integer)
+      case .parameter(let substitution):
+        // A value is what is given for a parameter, whatever bits it has, and a pack has the low bit
+        if isValue { return unsafe substitution.bits }
+        return unsafe substitution.bits & 1 == 1 ? substitution.bits : decline(.invalid)
+      case .pack(let pack) where !isValue:
+        return UInt(bitPattern: unsafe pack.rawValue)
+      default:
+        return decline(.invalid)
+    }
+  }
+
   func type(of value: BuiltValue) -> MetadataPointer? {
     guard let value = evaluate(value, lane: nil) else { return decline(.invalid) }
     if let protocolReference = value.protocolReference {
@@ -1982,6 +2038,43 @@ internal func _swift_generatedGetTypeByMangledName(
   _ result: UnsafeMutablePointer<UInt>?,
   _ ownership: UnsafeMutablePointer<UInt8>?
 ) -> Int {
+  return generatedLookup(name, length, substitution, result, ownership, wanting: .type)
+}
+
+/// Finds the pack or the integer that `name` is the mangled name of, as the generic parameters of a
+/// generic requirement are, and puts it in `result`: a pack as the pointer that `MetadataPackOrValue`
+/// has, with the low bit set, and an integer as itself.  It has the Swift calling convention, and
+/// `MetadataLookup.cpp` declares it with `SWIFT_CC(swift)`.
+///
+/// - Parameter isValue: Whether it is an integer that is wanted, and not a pack.
+/// - Returns: What `_swift_generatedGetTypeByMangledName` does.
+@available(SwiftStdlib 6.4, *)
+@_silgen_name("_swift_generatedGetPackOrValueByMangledName")
+@usableFromInline
+internal func _swift_generatedGetPackOrValueByMangledName(
+  _ name: UnsafePointer<CChar>?,
+  _ length: Int,
+  _ substitution: UnsafeRawPointer?,
+  _ result: UnsafeMutablePointer<UInt>?,
+  _ isValue: Bool
+) -> Int {
+  return generatedLookup(name, length, substitution, result, nil, wanting: isValue ? .value : .pack)
+}
+
+/// What a lookup of a name is to make
+private enum Wanted {
+  case type, pack, value
+}
+
+@available(SwiftStdlib 6.4, *)
+private func generatedLookup(
+  _ name: UnsafePointer<CChar>?,
+  _ length: Int,
+  _ substitution: UnsafeRawPointer?,
+  _ result: UnsafeMutablePointer<UInt>?,
+  _ ownership: UnsafeMutablePointer<UInt8>?,
+  wanting: Wanted
+) -> Int {
   guard length > 0, let name = unsafe name, let result = unsafe result else { return unsupported }
   let bytes = unsafe UnsafeBufferPointer(
     start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
@@ -1998,12 +2091,20 @@ internal func _swift_generatedGetTypeByMangledName(
         let value = unsafe try _Demangler.demangleType(
           bytes.span, at: UInt(bitPattern: name), memory: _Demangler.LocalMemory(),
           builder: &builder)
-        // A name that is a protocol means the type of the protocol
-        guard let metadata = builder.type(of: value) else {
-          return status(unsafe reason[0], hasNamedTypes: builder.hasNamedTypes)
+        switch wanting {
+          case .type:
+            // A name that is a protocol means the type of the protocol
+            guard let metadata = builder.type(of: value) else {
+              return status(unsafe reason[0], hasNamedTypes: builder.hasNamedTypes)
+            }
+            unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
+            unsafe ownership?.pointee = builder.ownership
+          case .pack, .value:
+            guard let bits = builder.packOrValueBits(of: value, isValue: wanting == .value) else {
+              return status(unsafe reason[0], hasNamedTypes: builder.hasNamedTypes)
+            }
+            unsafe result.pointee = bits
         }
-        unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
-        unsafe ownership?.pointee = builder.ownership
         return found
       } catch {
         switch error {

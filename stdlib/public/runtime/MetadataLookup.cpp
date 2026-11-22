@@ -4298,8 +4298,8 @@ swift_stdlib_getTypeByMangledNameUntrusted(const char *typeNameStart,
                                     {}, {}).getType().getMetadata();
 }
 
-TypeLookupErrorOr<MetadataPackPointer>
-swift::getTypePackByMangledName(StringRef typeName,
+static TypeLookupErrorOr<MetadataPackPointer>
+getTypePackByMangledNameWithCxx(StringRef typeName,
                                 const void *const *origArgumentVector,
                                 SubstGenericParameterFn substGenericParam,
                                 SubstDependentWitnessTableFn substWitnessTable) {
@@ -4328,8 +4328,8 @@ swift::getTypePackByMangledName(StringRef typeName,
   return type.getType().getMetadataPack();
 }
 
-TypeLookupErrorOr<intptr_t>
-swift::getTypeValueByMangledName(StringRef typeName,
+static TypeLookupErrorOr<intptr_t>
+getTypeValueByMangledNameWithCxx(StringRef typeName,
                                 const void *const *origArgumentVector,
                                 SubstGenericParameterFn substGenericParam,
                                 SubstDependentWitnessTableFn substWitnessTable) {
@@ -4351,6 +4351,149 @@ swift::getTypeValueByMangledName(StringRef typeName,
   // the integer to a boolean, but '0' is a valid value.
   return TypeLookupErrorOr<intptr_t>(type.getType().getValue(),
                                      /*ignoreValueCheck*/ true);
+}
+
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+// The generated lookup's entry for the name of a pack or of an integer, which is in
+// `GeneratedMetadataLookup.swift`
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedGetPackOrValueByMangledName(const char *name,
+                                                     size_t length,
+                                                     const void *substitution,
+                                                     uintptr_t *result,
+                                                     bool isValue);
+
+/// Reads the name of a pack or of an integer with the generated lookup.  It says 1 if the lookup isn't
+/// made, and otherwise what the entry does: 0 if it found it, which `bits` is, and a negative number
+/// if not, with the error of the runtime function that it failed in, if there is one, in `pending`.
+static intptr_t generatedPackOrValue(StringRef typeName,
+                                     const SubstGenericParameterFn &substGenericParam,
+                                     bool isValue, uintptr_t &bits,
+                                     TypeLookupError *&pending, unsigned &mode) {
+  mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
+  if (generatedLookupDepth >= maximumGeneratedLookupDepth) {
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    return -1;
+#else
+    mode = 0;
+#endif
+  }
+  if (!mode)
+    return 1;
+  ++generatedLookupDepth;
+  intptr_t status = _swift_generatedGetPackOrValueByMangledName(
+      typeName.data(), typeName.size(), &substGenericParam, &bits, isValue);
+  --generatedLookupDepth;
+  pending = generatedLookupError;
+  generatedLookupError = nullptr;
+  return status;
+}
+
+/// Whether two packs have the same elements
+static bool samePacks(MetadataPackPointer a, MetadataPackPointer b) {
+  if (a.getNumElements() != b.getNumElements())
+    return false;
+  for (size_t i = 0; i < a.getNumElements(); ++i)
+    if (a.getElements()[i] != b.getElements()[i])
+      return false;
+  return true;
+}
+#endif
+
+TypeLookupErrorOr<MetadataPackPointer>
+swift::getTypePackByMangledName(StringRef typeName,
+                                const void *const *origArgumentVector,
+                                SubstGenericParameterFn substGenericParam,
+                                SubstDependentWitnessTableFn substWitnessTable) {
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+  uintptr_t bits = 0;
+  TypeLookupError *pending = nullptr;
+  unsigned mode = 0;
+  intptr_t status =
+      generatedPackOrValue(typeName, substGenericParam, false, bits, pending, mode);
+  if (status != 1) {
+    auto cxx = [&] {
+      return getTypePackByMangledNameWithCxx(typeName, origArgumentVector,
+                                             substGenericParam, substWitnessTable);
+    };
+    if (status == 0) {
+      delete pending;
+      MetadataPackOrValue found(reinterpret_cast<const void *>(bits));
+      if (!found.isMetadataPack())
+        swift::fatalError(0, "generated lookup of a pack gave something that isn't one\n");
+      if (mode >= 2) {
+        auto expected = cxx();
+        if (expected.isError() || !samePacks(expected.getType(), found.getMetadataPack()))
+          swift::fatalError(0, "generated metadata lookup of the pack '%.*s' (hex %s) "
+                               "found a pack that the other didn't\n",
+                            (int)typeName.size(), typeName.data(),
+                            generatedLookupHex(typeName).c_str());
+      }
+      return found.getMetadataPack();
+    }
+    if (status <= -3) {
+      if (mode >= 2 && !cxx().isError())
+        swift::fatalError(0, "generated metadata lookup couldn't make the pack '%.*s' "
+                             "(hex %s), which the other did\n",
+                          (int)typeName.size(), typeName.data(),
+                          generatedLookupHex(typeName).c_str());
+      return generatedLookupFailure(status, pending);
+    }
+    delete pending;
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    return TypeLookupError("The generated lookup can't make this pack");
+#endif
+  }
+#endif
+  return getTypePackByMangledNameWithCxx(typeName, origArgumentVector,
+                                         substGenericParam, substWitnessTable);
+}
+
+TypeLookupErrorOr<intptr_t>
+swift::getTypeValueByMangledName(StringRef typeName,
+                                const void *const *origArgumentVector,
+                                SubstGenericParameterFn substGenericParam,
+                                SubstDependentWitnessTableFn substWitnessTable) {
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+  uintptr_t bits = 0;
+  TypeLookupError *pending = nullptr;
+  unsigned mode = 0;
+  intptr_t status =
+      generatedPackOrValue(typeName, substGenericParam, true, bits, pending, mode);
+  if (status != 1) {
+    auto cxx = [&] {
+      return getTypeValueByMangledNameWithCxx(typeName, origArgumentVector,
+                                              substGenericParam, substWitnessTable);
+    };
+    if (status == 0) {
+      delete pending;
+      intptr_t value = static_cast<intptr_t>(bits);
+      if (mode >= 2) {
+        auto expected = cxx();
+        if (expected.isError() || expected.getType() != value)
+          swift::fatalError(0, "generated metadata lookup of the value '%.*s' (hex %s) "
+                               "found %ld, which the other didn't\n",
+                            (int)typeName.size(), typeName.data(),
+                            generatedLookupHex(typeName).c_str(), (long)value);
+      }
+      return TypeLookupErrorOr<intptr_t>(value, /*ignoreValueCheck*/ true);
+    }
+    if (status <= -3) {
+      if (mode >= 2 && !cxx().isError())
+        swift::fatalError(0, "generated metadata lookup couldn't make the value '%.*s' "
+                             "(hex %s), which the other did\n",
+                          (int)typeName.size(), typeName.data(),
+                          generatedLookupHex(typeName).c_str());
+      return generatedLookupFailure(status, pending);
+    }
+    delete pending;
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    return TypeLookupError("The generated lookup can't make this value");
+#endif
+  }
+#endif
+  return getTypeValueByMangledNameWithCxx(typeName, origArgumentVector,
+                                          substGenericParam, substWitnessTable);
 }
 
 // ==== Function metadata functions ----------------------------------------------
