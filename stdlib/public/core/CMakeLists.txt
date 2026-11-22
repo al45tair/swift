@@ -337,7 +337,8 @@ if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
   list(SORT generated_demangler_sources)
   # What the C++ runtime calls to use it
   list(APPEND generated_demangler_sources
-    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift")
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift"
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMangledNameWriter.swift")
   if(SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP)
     list(APPEND generated_demangler_sources
       "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMetadataLookup.swift")

@@ -294,6 +294,14 @@ public:
   Demangle::NodePointer _swift_buildDemanglingForMetadata(const Metadata *type,
                                                           Demangle::Demangler &Dem);
 
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  /// Makes the mangled name of the type that a demangling built from metadata
+  /// says, with the writer that is generated from the grammar.  It returns
+  /// false if the writer can't write it.
+  bool _swift_generatedMangledName(Demangle::NodePointer node,
+                                   std::string &name);
+#endif
+
   /// Build the demangling for the generic type that's created by specializing
   /// the given type context descriptor with the given arguments.
   Demangle::NodePointer

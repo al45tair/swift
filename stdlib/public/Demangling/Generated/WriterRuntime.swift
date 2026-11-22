@@ -1,0 +1,744 @@
+@available(SwiftStdlib 6.4, *)
+extension _Demangler {
+  // The runtime of the writer, which makes a mangled name of what a builder was asked to make.
+  //
+  // A `WritingBuilder`, which is generated, keeps each call as a node of a tree, with its arguments
+  // as `WriterValue`s.  A `TypeWriter` then writes the name that the tree says, with a table
+  // that is generated too (`writerTable`): for each production that has a `~>`, the shape of the call
+  // that it makes and the tokens that it is made of.  What is written by hand here is what the grammar
+  // doesn't say, which the compiler's names show: when a node is a substitution of one that was
+  // written before, how substitutions that follow each other are merged, how an identifier is split
+  // into words, and what the tokens of numbers look like.
+
+
+  /// What an argument of a call was, in a form that doesn't depend on the type that the builder
+  /// has for it
+  indirect enum WriterValue: Equatable, Sendable {
+    /// A node of the tree, which is what a method of the builder made
+    case value(Int)
+    /// The text of an identifier
+    case name(String)
+    case integer(Int)
+    case boolean(Bool)
+    /// A case of an enumeration, without values
+    case caseName(WriterTag)
+    /// A case of an enumeration with values, or a record
+    case data(WriterTag, [WriterValue])
+    case list([WriterValue])
+    case optional(WriterValue?)
+  }
+
+  /// A call of a method of the builder
+  struct WriterNode: Sendable {
+    var method: WriterMethod
+    var arguments: [WriterValue]
+
+    init(method: WriterMethod, arguments: [WriterValue]) {
+      self.method = method
+      self.arguments = arguments
+    }
+  }
+
+  /// What the call that a production makes looks like: `nominal(kind: .structure, parent: $1, name: $2)`
+  indirect enum WriterPattern: Sendable {
+    /// `$1`
+    case operand(Int)
+    /// `$1...`
+    case items(Int)
+    /// `$1?`
+    case optional(Int)
+    /// A case, a number, a string or a boolean
+    case constant(WriterValue)
+    /// `method(...)`, which a value of the tree is
+    case call(WriterMethod, [WriterPattern])
+    /// `.name(...)`, which is data
+    case data(WriterTag, [WriterPattern])
+    /// `[a, $1...]`
+    case list([WriterPattern])
+    /// `$s=value`: the value, which a later part can refer to as slot `n`
+    case bind(Int, WriterPattern)
+  }
+
+  /// What an operand of a production is read as
+  enum WriterSource: Sendable {
+    case rule(WriterRule)
+    case token(WriterToken)
+  }
+
+  enum WriterRepetition: Sendable {
+    case once
+    case optional
+    case many
+  }
+
+  enum WriterItem: Sendable {
+    case literal([UInt8])
+    case operand(Int, WriterSource, WriterRepetition)
+  }
+
+  /// One of the operands that make up a list, which is what `elements` says
+  struct WriterElement: Sendable {
+    var operand: Int
+    /// `...1`: the items of the operand's list, and not the operand
+    var spread: Bool
+    /// Whether the operand can match more than once
+    var repeated: Bool
+    /// Whether the operand's rule makes lists, so that its value is the list that is left
+    var listRule: Bool
+
+    init(operand: Int, spread: Bool, repeated: Bool, listRule: Bool) {
+      self.operand = operand
+      self.spread = spread
+      self.repeated = repeated
+      self.listRule = listRule
+    }
+  }
+
+  enum WriterBuild: Sendable {
+    /// `elements ...`: the value is a list that is made of the operands
+    case elements([WriterElement])
+    /// `~> $1`: the value is the operand's
+    case pass(Int)
+    case pattern(WriterPattern)
+    /// No `~>`: a production of tokens that say nothing about the value, such as the `y` of `empty-list`
+    case none
+  }
+
+  struct WriterProduction: Sendable {
+    var rule: WriterRule
+    var build: WriterBuild
+    var items: [WriterItem]
+    /// Whether what it writes is a substitution of what was written before, if it is the same
+    var substitutes: Bool
+    /// How much it says about the shape of what it matches, so that the more exact one is tried first
+    var specificity: Int
+    /// With `substitutes $s`, the slot of the value that is the substitution, in place of the production's own
+    var substituteSlot: Int?
+
+    init(
+      rule: WriterRule, build: WriterBuild, items: [WriterItem], substitutes: Bool, specificity: Int,
+      substituteSlot: Int? = nil
+    ) {
+      self.substituteSlot = substituteSlot
+      self.rule = rule
+      self.build = build
+      self.items = items
+      self.substitutes = substitutes
+      self.specificity = specificity
+    }
+  }
+
+  struct WriterTable: Sendable {
+    /// The productions of each rule, in the order that they are tried
+    var productions: [[WriterProduction]]
+    /// The rules that only have constants, such as the kinds of known types
+    var enumerations: Set<WriterRule>
+    /// What methods of the builder the value of each rule can be made by, through the productions
+    /// that pass a value on
+    var producers: [Set<WriterMethod>]
+    /// The name of each known type of the standard library, and its case
+    var standardTypes: [String: WriterTag]
+
+    init(
+      productions: [[WriterProduction]], enumerations: Set<WriterRule>,
+      producers: [Set<WriterMethod>], standardTypes: [String: WriterTag]
+    ) {
+      self.productions = productions
+      self.enumerations = enumerations
+      self.producers = producers
+      self.standardTypes = standardTypes
+    }
+  }
+
+  /// Writes a name from a tree
+  struct TypeWriter {
+    var nodes: [WriterNode]
+    let table: WriterTable
+    private(set) var out: [UInt8] = []
+    /// Whether something was met that can't be written yet
+    private(set) var failed = false
+    private(set) var problem = ""
+
+    var substitutions: [String] = []
+    var words: [(start: Int, length: Int)] = []
+    // The merging of substitutions that follow each other
+    var lastSubstPosition = 0
+    var lastSubstSize = 0
+    var lastNumSubsts = 0
+    var lastIsStandard = false
+
+    init(nodes: [WriterNode], table: WriterTable) {
+      self.nodes = nodes
+      self.table = table
+    }
+
+    /// The name that the node says, as a type
+    mutating func write(_ root: Int, as rule: WriterRule = .type) -> [UInt8]? {
+      serialize(.value(root), as: .rule(rule))
+      return failed ? nil : out
+    }
+
+    private mutating func fail(_ message: String) {
+      if !failed { problem = message }
+      failed = true
+    }
+
+    // MARK: Keys
+
+    /// What a value is, for finding that it was written before
+    func key(_ value: WriterValue) -> String {
+      switch value {
+        case .value(let index):
+          let node = nodes[index]
+          return String(node.method.rawValue) + "(" + node.arguments.map(key).joined(separator: ",") + ")"
+        case .name(let name): return "\"" + name + "\""
+        case .integer(let number): return "#\(number)"
+        case .boolean(let flag): return flag ? "true" : "false"
+        case .caseName(let name): return "." + String(name.rawValue)
+        case .data(let name, let values): return "." + String(name.rawValue) + "(" + values.map(key).joined(separator: ",") + ")"
+        case .list(let values): return "[" + values.map(key).joined(separator: ",") + "]"
+        case .optional(let wrapped): return wrapped.map { "?" + key($0) } ?? "nil"
+      }
+    }
+
+    // MARK: Matching
+
+    private func matches(
+      _ pattern: WriterPattern, _ value: WriterValue, _ bound: inout [Int: WriterValue]
+    ) -> Bool {
+      switch pattern {
+        case .operand(let n):
+          bound[n] = value
+          return true
+        case .items(let n):
+          guard case .list = value else { return false }
+          bound[n] = value
+          return true
+        case .optional(let n):
+          guard case .optional(let wrapped) = value else { return false }
+          if let wrapped { bound[n] = wrapped }
+          return true
+        case .constant(let constant):
+          return constant == value
+        case .call(let method, let arguments):
+          guard case .value(let index) = value else { return false }
+          var given = nodes[index].arguments
+          if nodes[index].method != method {
+            // A type of the standard library is the known type that it is, however it was made
+            guard method == .knownType, let tag = standardTag(index) else { return false }
+            given = [.caseName(tag)]
+          }
+          // A generic parameter is one argument, which has a depth and an index, and `x` is the grammar's
+          // way of saying 0 and 0
+          if arguments.count == 2, given.count == 1, case .data(.genericParamIndex, let parts) = given[0] {
+            given = parts
+          }
+          guard given.count == arguments.count else { return false }
+          for (pattern, argument) in zip(arguments, given) {
+            if !matches(pattern, argument, &bound) { return false }
+          }
+          return true
+        case .data(let name, let arguments):
+          guard case .data(let other, let values) = value, other == name, values.count == arguments.count else {
+            return false
+          }
+          for (pattern, argument) in zip(arguments, values) {
+            if !matches(pattern, argument, &bound) { return false }
+          }
+          return true
+        case .bind(let slot, let inner):
+          guard matches(inner, value, &bound) else { return false }
+          bound[slot] = value
+          return true
+        case .list(let patterns):
+          guard case .list(let values) = value else { return false }
+          // `$1...` takes what is left
+          if case .items(let n)? = patterns.last {
+            guard values.count >= patterns.count - 1 else { return false }
+            for (pattern, argument) in zip(patterns.dropLast(), values) {
+              if !matches(pattern, argument, &bound) { return false }
+            }
+            bound[n] = .list(Array(values.dropFirst(patterns.count - 1)))
+            return true
+          }
+          guard values.count == patterns.count else { return false }
+          for (pattern, argument) in zip(patterns, values) {
+            if !matches(pattern, argument, &bound) { return false }
+          }
+          return true
+      }
+    }
+
+    /// Whether a rule can read a value, for as far as what the value is can say
+    private func canRead(_ value: WriterValue, as source: WriterSource) -> Bool {
+      switch source {
+        case .token(let token):
+          return tokenCanWrite(token, value)
+        case .rule(let rule):
+          if case .data(.spread, _) = value { return true }
+          if rule == .identifier {
+            if case .name = value { return true }
+            return false
+          }
+          if case .value(let index) = value, case let methods = table.producers[rule.rawValue], !methods.isEmpty {
+            return methods.contains(nodes[index].method)
+          }
+          if table.enumerations.contains(rule) || !isValue(value) {
+            return table.productions[rule.rawValue].contains { production in
+              var bound: [Int: WriterValue] = [:]
+              switch production.build {
+                case .pattern(let pattern): return matches(pattern, value, &bound)
+                case .elements(let elements): return matchElements(elements, value) != nil
+                default: return false
+              }
+            }
+          }
+          return false
+      }
+    }
+
+    private func isValue(_ value: WriterValue) -> Bool {
+      if case .value = value { return true }
+      return false
+    }
+
+    /// What an `elements` production's operands are if the value is the list that it makes
+    private func matchElements(_ elements: [WriterElement], _ value: WriterValue) -> [Int: WriterValue]? {
+      guard case .list(let values) = value else { return nil }
+      var bound: [Int: WriterValue] = [:]
+      var index = 0
+      for element in elements {
+        if element.spread {
+          if element.listRule {
+            bound[element.operand] = .list(Array(values[index...]))
+          } else {
+            // A single type stands for its own list: if there is one, it is the one, and if there are
+            // more, they are the elements of a tuple
+            guard index < values.count else { return nil }
+            bound[element.operand] = .data(.spread, [.list(Array(values[index...]))])
+          }
+          index = values.count
+        } else if element.repeated {
+          bound[element.operand] = .list(Array(values[index...]))
+          index = values.count
+        } else {
+          guard index < values.count else { return nil }
+          bound[element.operand] = values[index]
+          index += 1
+        }
+      }
+      return index == values.count ? bound : nil
+    }
+
+    /// The production of a rule that a value is written by, and what its operands are
+    private func choose(_ value: WriterValue, as rule: WriterRule) -> (WriterProduction, [Int: WriterValue])? {
+      for production in table.productions[rule.rawValue] {
+        var bound: [Int: WriterValue] = [:]
+        switch production.build {
+          case .pass(let n):
+            // The operand is the value
+            guard let item = production.items.compactMap({ item -> WriterSource? in
+              if case .operand(n, let source, _) = item { return source }
+              return nil
+            }).first, canRead(value, as: item)
+            else { continue }
+            bound[n] = value
+            return (production, bound)
+          case .none:
+            continue
+          case .elements(let elements):
+            guard let found = matchElements(elements, value) else { continue }
+            bound = found
+            var readable = true
+            for item in production.items {
+              guard case .operand(let n, let source, let repetition) = item, let operand = bound[n] else { continue }
+              if repetition == .many { continue }
+              if case .data(.spread, _) = operand { continue }
+              if !canRead(operand, as: source) { readable = false; break }
+            }
+            if readable { return (production, bound) }
+          case .pattern(let pattern):
+            guard matches(pattern, value, &bound) else { continue }
+            // What each operand is has to be what its rule reads, which is how `Swift` is a known module
+            // and any other name is not
+            var readable = true
+            for item in production.items {
+              guard case .operand(let n, let source, let repetition) = item, let operand = bound[n] else { continue }
+              if repetition == .many { continue }
+              if !canRead(operand, as: source) { readable = false; break }
+            }
+            if readable { return (production, bound) }
+        }
+      }
+      return nil
+    }
+
+    // MARK: Writing
+
+    private mutating func serialize(_ value: WriterValue, as source: WriterSource) {
+      if failed { return }
+      switch source {
+        case .token(let token):
+          writeToken(token, value)
+        case .rule(let rule):
+          if case .data(.spread, let parts) = value, case .list(let items)? = parts.first {
+            // One item is itself, and more are the elements of a tuple.  An item that is a type that is a tuple,
+            // without anything about the parameter written on it, would be read as the elements of the tuple,
+            // so it is the element of a tuple of one
+            if items.count == 1, !isBareTupleParameter(items[0]) {
+              serialize(items[0], as: source)
+            } else {
+              nodes.append(WriterNode(method: .tuple, arguments: [.list(items)]))
+              var tuple = WriterValue.value(nodes.count - 1)
+              // The operand is one of the items, which has the type and nothing said about it
+              if case .data(let name, let fields)? = items.first {
+                tuple = .data(name, [tuple] + Array(repeating: .optional(nil), count: fields.count - 1))
+              }
+              serialize(tuple, as: source)
+            }
+            return
+          }
+          if rule == .identifier {
+            guard case .name(let name) = value else { fail("an identifier that isn't a name"); return }
+            writeIdentifierWithSubstitution(name)
+            return
+          }
+          var value = value
+          if case .value(let index) = value {
+            if nodes[index].method == .nestedBoundGeneric, rule == .type || rule == .anyGenericType {
+              writeNestedBoundGeneric(index)
+              return
+            }
+            if let standard = standardForm(index) { value = standard }
+          }
+          guard let (production, bound) = choose(value, as: rule) else {
+            fail("nothing writes \(key(value)) as \(rule)")
+            return
+          }
+          write(production, bound, value)
+      }
+    }
+
+    /// A parameter that is only a type, and the type is a tuple
+    private func isBareTupleParameter(_ value: WriterValue) -> Bool {
+      guard case .data(.parameter, let fields) = value, case .value(let index)? = fields.first,
+        nodes[index].method == .tuple
+      else { return false }
+      return fields.dropFirst().allSatisfy { $0 == .optional(nil) }
+    }
+
+    /// A type in a type that has arguments too: the arguments of each of the types that it is in, from the
+    /// outermost, which is read by hand and not by a production, after one `y`, with `_` between them
+    private mutating func writeNestedBoundGeneric(_ index: Int) {
+      let node = nodes[index]
+      guard node.arguments.count == 2, case .value = node.arguments[0],
+        case .data(.genericArguments, let parts) = node.arguments[1], parts.count == 3,
+        case .list(let arguments) = parts[0], case .list(let levels) = parts[1],
+        case .list(let conformances) = parts[2], conformances.isEmpty
+      else { fail("a nested generic type that has a form that isn't written"); return }
+      let k = key(.value(index))
+      if trySubstitution(k) { return }
+      serialize(node.arguments[0], as: .rule(.type))
+      out.append(UInt8(ascii: "y"))
+      var next = 0
+      for (position, level) in levels.enumerated() {
+        guard case .integer(let count) = level, next + count <= arguments.count else { fail("a level of generic arguments"); return }
+        if position > 0 { out.append(UInt8(ascii: "_")) }
+        for argument in arguments[next..<next + count] { serialize(argument, as: .rule(.type)) }
+        next += count
+      }
+      out.append(UInt8(ascii: "G"))
+      substitutions.append(k)
+    }
+
+    /// The case of the known type that a nominal type of the standard library is
+    private func standardTag(_ index: Int) -> WriterTag? {
+      let node = nodes[index]
+      guard node.method == .nominal, node.arguments.count == 3,
+        case .value(let parent) = node.arguments[1], nodes[parent].method == .module,
+        nodes[parent].arguments == [.name("Swift")],
+        case .data(.plain, let names) = node.arguments[2], case .name(let name)? = names.first
+      else { return nil }
+      return table.standardTypes[name]
+    }
+
+    /// A nominal type of the standard library, as the known type that it is
+    private mutating func standardForm(_ index: Int) -> WriterValue? {
+      guard let tag = standardTag(index) else { return nil }
+      nodes.append(WriterNode(method: .knownType, arguments: [.caseName(tag)]))
+      return .value(nodes.count - 1)
+    }
+
+    private mutating func write(
+      _ production: WriterProduction, _ bound: [Int: WriterValue], _ value: WriterValue
+    ) {
+      var entry: String? = nil
+      if production.substitutes, isValue(value) {
+        let k = key(value)
+        if trySubstitution(k) { return }
+        entry = k
+      }
+      if production.rule == .standardSubstitutions {
+        writeStandardSubstitution(production, bound)
+      } else {
+        for item in production.items {
+          switch item {
+            case .literal(let bytes):
+              out += bytes
+            case .operand(let n, let source, let repetition):
+              guard let operand = bound[n] else {
+                // An operand that the call doesn't use is tokens that say nothing about the value
+                if repetition == .once, case .rule(let rule) = source { writeStructure(rule) }
+                else if repetition == .once { fail("an operand that isn't there") }
+                continue
+              }
+              switch repetition {
+                case .once, .optional:
+                  serialize(operand, as: source)
+                case .many:
+                  guard case .list(let values) = operand else { fail("a list that isn't one"); return }
+                  for element in values { serialize(element, as: source) }
+              }
+          }
+        }
+      }
+      if let entry { substitutions.append(entry) }
+      if let slot = production.substituteSlot, let captured = bound[slot] { substitutions.append(key(captured)) }
+    }
+
+    /// What a rule writes if its production has no `~>`: the tokens that it is made of
+    private mutating func writeStructure(_ rule: WriterRule) {
+      for production in table.productions[rule.rawValue] {
+        switch production.build {
+          case .none: break
+          case .elements(let elements) where elements.isEmpty: break
+          default: continue
+        }
+        for item in production.items {
+          switch item {
+            case .literal(let bytes): out += bytes
+            case .operand(_, let source, _):
+              if case .rule(let inner) = source { writeStructure(inner) } else { fail("a token that has no value") }
+          }
+        }
+        return
+      }
+      fail("nothing writes the structure of \(rule)")
+    }
+
+    /// `S` and the letter of a known type, which is merged with the substitutions that are next to it
+    private mutating func writeStandardSubstitution(_ production: WriterProduction, _ bound: [Int: WriterValue]) {
+      var letter: [UInt8] = []
+      for item in production.items {
+        guard case .operand(let n, let source, _) = item, let operand = bound[n] else { continue }
+        let start = out.count
+        serialize(operand, as: source)
+        letter = Array(out[start...])
+        out.removeSubrange(start...)
+      }
+      guard letter.count == 1 else {
+        out.append(UInt8(ascii: "S"))
+        out += letter
+        return
+      }
+      if !tryMerge(letter[0], standard: true) {
+        out.append(UInt8(ascii: "S"))
+        out.append(letter[0])
+      }
+    }
+
+    // MARK: Tokens
+
+    private func tokenCanWrite(_ token: WriterToken, _ value: WriterValue) -> Bool {
+      switch token {
+        case .natural, .naturalZero, .indexValue, .indexNumber, .index, .conformanceIndex, .inverseKind:
+          if case .integer = value { return true }
+          return false
+        case .genericParamIndex:
+          if case .data(.genericParamIndex, _) = value { return true }
+          return false
+        case .genericParamCounts:
+          if case .list = value { return true }
+          return false
+        default:
+          return false
+      }
+    }
+
+    private mutating func writeToken(_ token: WriterToken, _ value: WriterValue) {
+      switch (token, value) {
+        case (.natural, .integer(let n)), (.naturalZero, .integer(let n)):
+          out += Array("\(n)".utf8)
+        case (.indexValue, .integer(let n)), (.inverseKind, .integer(let n)):
+          // `_` is 0, and a number and `_` is one more than the number
+          if n == 0 { out.append(UInt8(ascii: "_")) } else { out += Array("\(n - 1)_".utf8) }
+        case (.indexNumber, .integer(let n)):
+          if n <= 1 { out.append(UInt8(ascii: "_")) } else { out += Array("\(n - 2)_".utf8) }
+        case (.genericParamIndex, .data(.genericParamIndex, let parts)):
+          guard case .integer(let depth) = parts[0], case .integer(let index) = parts[1] else { fail("a generic parameter"); return }
+          // The `q` or the other letter is in front of it, in the production
+          if depth != 0 {
+            out.append(UInt8(ascii: "d"))
+            mangleIndex(depth - 1)
+            mangleIndex(index)
+          } else if index != 0 {
+            mangleIndex(index - 1)
+          } else {
+            out.append(UInt8(ascii: "z"))
+          }
+        case (.genericParamCounts, .list(let counts)):
+          // One parameter at the first depth is `l`, and otherwise `r`, how many there are at each depth, and `l`
+          if counts == [.integer(1)] {
+            out.append(UInt8(ascii: "l"))
+          } else {
+            out.append(UInt8(ascii: "r"))
+            for count in counts {
+              guard case .integer(let n) = count else { fail("a count of generic parameters"); return }
+              if n > 0 { mangleIndex(n - 1) } else { out.append(UInt8(ascii: "z")) }
+            }
+            out.append(UInt8(ascii: "l"))
+          }
+        default:
+          fail("the token \(token) isn't written yet")
+      }
+    }
+
+    // MARK: Substitutions
+
+    private func isDigit(_ c: UInt8) -> Bool { return c >= 48 && c <= 57 }
+
+    private mutating func mangleIndex(_ value: Int) {
+      if value == 0 { out.append(UInt8(ascii: "_")) } else { out += Array("\(value - 1)_".utf8) }
+    }
+
+    private mutating func tryMerge(_ subst: UInt8, standard: Bool) -> Bool {
+      if lastNumSubsts > 0, lastNumSubsts < 2048, out.count == lastSubstPosition + lastSubstSize,
+        lastIsStandard == standard
+      {
+        let tail = Array(out.suffix(lastSubstSize))
+        let lastSubst = Array(tail.drop(while: isDigit))
+        if lastSubst != [subst] && !standard {
+          // Another substitution of the same kind: AB is AbC
+          lastSubstPosition = out.count
+          lastNumSubsts = 1
+          out.removeLast()
+          out.append(lastSubst.last! - UInt8(ascii: "A") + UInt8(ascii: "a"))
+          out.append(subst)
+          lastSubstSize = 1
+          return true
+        }
+        if lastSubst == [subst] {
+          // The same one again: AB is A2B
+          lastNumSubsts += 1
+          out.removeSubrange(lastSubstPosition...)
+          out += Array("\(lastNumSubsts)".utf8)
+          out.append(subst)
+          lastSubstSize = out.count - lastSubstPosition
+          return true
+        }
+      }
+      lastSubstPosition = out.count + 1
+      lastSubstSize = 1
+      lastNumSubsts = 1
+      lastIsStandard = standard
+      return false
+    }
+
+    private mutating func trySubstitution(_ key: String) -> Bool {
+      guard let index = substitutions.firstIndex(of: key) else { return false }
+      if index >= 26 {
+        out.append(UInt8(ascii: "A"))
+        mangleIndex(index - 26)
+        return true
+      }
+      let letter = UInt8(ascii: "A") + UInt8(index)
+      if !tryMerge(letter, standard: false) {
+        out.append(UInt8(ascii: "A"))
+        out.append(letter)
+      }
+      return true
+    }
+
+    // MARK: Identifiers
+
+    private func isWordStart(_ c: UInt8) -> Bool { return !isDigit(c) && c != UInt8(ascii: "_") && c != 0 }
+    private func isUpper(_ c: UInt8) -> Bool { return c >= 65 && c <= 90 }
+    private func isWordEnd(_ c: UInt8, _ previous: UInt8) -> Bool {
+      if c == UInt8(ascii: "_") || c == 0 { return true }
+      return !isUpper(previous) && isUpper(c)
+    }
+
+    private mutating func writeIdentifierWithSubstitution(_ string: String) {
+      let k = "I:" + string
+      if trySubstitution(k) { return }
+      writeIdentifier(string)
+      substitutions.append(k)
+    }
+
+    private mutating func writeIdentifier(_ string: String) {
+      let ident = Array(string.utf8)
+      if ident.contains(where: { $0 >= 0x80 }) {
+        fail("an identifier that has to be punycode")
+        return
+      }
+      var wordsInBuffer = words.count
+      var replacements: [(position: Int, index: Int)] = []
+      let notInside = Int.max
+      var wordStart = notInside
+      var position = 0
+      while position <= ident.count {
+        let ch: UInt8 = position < ident.count ? ident[position] : 0
+        if wordStart != notInside && isWordEnd(ch, ident[position - 1]) {
+          let length = position - wordStart
+          let word = Array(ident[wordStart..<position])
+          var index = -1
+          for i in 0..<wordsInBuffer {
+            let w = words[i]
+            if Array(out[w.start..<w.start + w.length]) == word { index = i; break }
+          }
+          if index < 0 {
+            for i in wordsInBuffer..<words.count {
+              let w = words[i]
+              if Array(ident[w.start..<w.start + w.length]) == word { index = i; break }
+            }
+          }
+          if index >= 0 {
+            replacements.append((wordStart, index))
+          } else if length >= 2 && words.count < 26 {
+            words.append((wordStart, length))
+          }
+          wordStart = notInside
+        }
+        if wordStart == notInside && isWordStart(ch) { wordStart = position }
+        position += 1
+      }
+      if !replacements.isEmpty { out.append(UInt8(ascii: "0")) }
+      var at = 0
+      replacements.append((ident.count, -1))
+      for (n, replacement) in replacements.enumerated() {
+        if at < replacement.position {
+          out += Array("\(replacement.position - at)".utf8)
+          var first = true
+          repeat {
+            if wordsInBuffer < words.count && words[wordsInBuffer].start == at {
+              words[wordsInBuffer].start = out.count
+              wordsInBuffer += 1
+            }
+            out.append(first && isDigit(ident[at]) ? UInt8(ascii: "X") : ident[at])
+            at += 1
+            first = false
+          } while at < replacement.position
+        }
+        if replacement.index >= 0 {
+          at += words[replacement.index].length
+          if n < replacements.count - 2 {
+            out.append(UInt8(replacement.index) + UInt8(ascii: "a"))
+          } else {
+            out.append(UInt8(replacement.index) + UInt8(ascii: "A"))
+            if at == ident.count { out.append(UInt8(ascii: "0")) }
+          }
+        }
+      }
+    }
+  }
+}

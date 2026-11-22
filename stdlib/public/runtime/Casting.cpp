@@ -27,6 +27,7 @@
 #include "swift/Runtime/Config.h"
 #include "swift/Runtime/Debug.h"
 #include "swift/Runtime/Enum.h"
+#include "swift/Runtime/EnvironmentVariables.h"
 #include "swift/Runtime/ExistentialContainer.h"
 #include "swift/Runtime/HeapObject.h"
 #include "swift/Runtime/Metadata.h"
@@ -41,7 +42,12 @@
 #include "SwiftValue.h"
 #endif
 
+#include <atomic>
 #include <cstddef>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <cstring>
 #include <type_traits>
 
@@ -191,6 +197,36 @@ swift::swift_getTypeName(const Metadata *type, bool qualified) {
   }
 }
 
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+static std::atomic<unsigned long long> generatedMangledNames{0}, generatedMangledNamesLeft{0};
+
+/// A line for the file that SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG names, if it does, or for stderr.
+__attribute__((format(printf, 1, 2)))
+static void logGeneratedMangledName(const char *format, ...) {
+  FILE *file = nullptr;
+  const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG();
+  if (path && *path)
+    file = fopen(path, "a");
+  va_list arguments;
+  va_start(arguments, format);
+  vfprintf(file ? file : stderr, format, arguments);
+  va_end(arguments);
+  if (file)
+    fclose(file);
+}
+
+static void reportGeneratedMangledNames() {
+  logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
+                          generatedMangledNames.load(), generatedMangledNamesLeft.load());
+}
+
+static void countGeneratedMangledName(bool written) {
+  static bool registered = (atexit(reportGeneratedMangledNames), true);
+  (void)registered;
+  (written ? generatedMangledNames : generatedMangledNamesLeft)++;
+}
+#endif
+
 /// Return mangled name for the given type.
 TypeNamePair
 swift::swift_getMangledTypeName(const Metadata *type) {
@@ -227,10 +263,32 @@ swift::swift_getMangledTypeName(const Metadata *type) {
     if (demangling == nullptr) {
       return TypeNamePair{NULL, 0};
     }
-    auto mangling = Demangle::mangleNode(demangling, Mangle::ManglingFlavor::Default);
-    if (!mangling.isSuccess())
-      return TypeNamePair{NULL, 0};
-    std::string name = mangling.result();
+    std::string name;
+    bool generated = false;
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+    auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME();
+    if (mode)
+      generated = _swift_generatedMangledName(demangling, name);
+    if (mode >= 3)
+      countGeneratedMangledName(generated);
+#else
+    constexpr unsigned mode = 0;
+#endif
+    if (!generated || mode >= 2) {
+      auto mangling = Demangle::mangleNode(demangling, Mangle::ManglingFlavor::Default);
+      if (!mangling.isSuccess())
+        return TypeNamePair{NULL, 0};
+      if (generated && name != mangling.result()) {
+        if (mode < 3)
+          swift::fatalError(0, "generated mangled name '%s' differs from '%s'\n",
+                            name.c_str(), mangling.result().c_str());
+        logGeneratedMangledName("generated mangled name '%s' differs from '%s'\n",
+                                name.c_str(), mangling.result().c_str());
+        generated = false;
+      }
+      if (!generated)
+        name = mangling.result();
+    }
 
     // Copy it to memory we can reference forever.
     auto size = name.size();

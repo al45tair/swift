@@ -979,6 +979,209 @@ swift::_buildDemanglingForGenericType(const TypeContextDescriptor *description,
 }
 
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+// The writer that is generated from the grammar, in `GeneratedMangledNameWriter.swift`, makes
+// the mangled name from a list of operations, which this makes from what the walker built.
+// It returns how long the name is, which can be more than the capacity, and -1 if it can't
+// make the name.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedWriteMangledName(const uintptr_t *operations, size_t count,
+                                          char *output, size_t capacity);
+
+namespace {
+enum GeneratedOperation : uintptr_t {
+  OpModule, OpNominal, OpProtocol, OpExtension, OpBound, OpNested, OpTuple, OpMetatype,
+  OpExistentialMetatype, OpComposition
+};
+
+struct GeneratedReplay {
+  llvm::SmallVector<uintptr_t, 64> ops;
+  bool ok = true;
+  unsigned depth = 0;
+
+  void name(StringRef text) {
+    for (unsigned char byte : text)
+      if (byte >= 0x80)
+        ok = false;
+    ops.push_back(reinterpret_cast<uintptr_t>(text.data()));
+    ops.push_back(text.size());
+  }
+
+  void typeList(NodePointer list) {
+    if (list->getKind() != Node::Kind::TypeList)
+      ok = false;
+    else
+      for (auto child : *list)
+        replay(child, nullptr);
+  }
+
+  void replay(NodePointer node, llvm::SmallVectorImpl<NodePointer> *levels) {
+    if (!ok)
+      return;
+    if (++depth > 64) {
+      ok = false;
+      return;
+    }
+    replayNode(node, levels);
+    --depth;
+  }
+
+  void replayNode(NodePointer node, llvm::SmallVectorImpl<NodePointer> *levels) {
+    switch (node->getKind()) {
+    case Node::Kind::Type:
+      if (node->getNumChildren() != 1)
+        return void(ok = false);
+      return replay(node->getFirstChild(), levels);
+    case Node::Kind::Module:
+      if (!node->hasText())
+        return void(ok = false);
+      ops.push_back(OpModule);
+      return name(node->getText());
+    case Node::Kind::Structure:
+    case Node::Kind::Class:
+    case Node::Kind::Enum:
+    case Node::Kind::OtherNominalType: {
+      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
+        return void(ok = false);
+      replay(node->getChild(0), levels);
+      uintptr_t kind = node->getKind() == Node::Kind::Class      ? 0
+                       : node->getKind() == Node::Kind::Enum     ? 1
+                       : node->getKind() == Node::Kind::Structure ? 2
+                                                                  : 3;
+      ops.push_back(OpNominal);
+      ops.push_back(kind);
+      ops.push_back(0);
+      return name(node->getChild(1)->getText());
+    }
+    case Node::Kind::Protocol:
+      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
+        return void(ok = false);
+      replay(node->getChild(0), levels);
+      ops.push_back(OpProtocol);
+      ops.push_back(0);
+      return name(node->getChild(1)->getText());
+    case Node::Kind::Extension:
+      if (node->getNumChildren() != 2)
+        return void(ok = false);
+      replay(node->getChild(1), nullptr);
+      replay(node->getChild(0), nullptr);
+      ops.push_back(OpExtension);
+      return;
+    case Node::Kind::BoundGenericStructure:
+    case Node::Kind::BoundGenericClass:
+    case Node::Kind::BoundGenericEnum:
+    case Node::Kind::BoundGenericOtherNominalType: {
+      if (node->getNumChildren() != 2)
+        return void(ok = false);
+      llvm::SmallVector<NodePointer, 4> own;
+      auto collected = levels ? levels : &own;
+      collected->push_back(node->getChild(1));
+      replay(node->getChild(0), collected);
+      // A type that is in a generic type is a part of the type that the outer call makes
+      if (levels)
+        return;
+      if (own.size() == 1) {
+        typeList(own[0]);
+        ops.push_back(OpBound);
+        ops.push_back(own[0]->getNumChildren());
+        return;
+      }
+      uintptr_t total = 0;
+      for (auto level = own.rbegin(); level != own.rend(); ++level) {
+        typeList(*level);
+        total += (*level)->getNumChildren();
+      }
+      (void)total;
+      ops.push_back(OpNested);
+      ops.push_back(own.size());
+      for (auto level = own.rbegin(); level != own.rend(); ++level)
+        ops.push_back((*level)->getNumChildren());
+      return;
+    }
+    case Node::Kind::Tuple: {
+      for (auto element : *node) {
+        if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
+          return void(ok = false);
+        replay(element->getLastChild(), nullptr);
+      }
+      ops.push_back(OpTuple);
+      ops.push_back(node->getNumChildren());
+      for (auto element : *node) {
+        auto label = element->getFirstChild();
+        if (label->getKind() == Node::Kind::TupleElementName && element->getNumChildren() == 2) {
+          name(label->getText());
+        } else if (element->getNumChildren() == 1) {
+          ops.push_back(0);
+          ops.push_back(0);
+        } else {
+          return void(ok = false);
+        }
+        ops.push_back(0);
+      }
+      return;
+    }
+    case Node::Kind::Metatype:
+      if (node->getNumChildren() != 1)
+        return void(ok = false);
+      replay(node->getFirstChild(), nullptr);
+      return void(ops.push_back(OpMetatype));
+    case Node::Kind::ExistentialMetatype:
+      if (node->getNumChildren() != 1)
+        return void(ok = false);
+      replay(node->getFirstChild(), nullptr);
+      return void(ops.push_back(OpExistentialMetatype));
+    case Node::Kind::ProtocolList:
+    case Node::Kind::ProtocolListWithAnyObject:
+    case Node::Kind::ProtocolListWithClass: {
+      auto kind = node->getKind();
+      if (node->getNumChildren() != (kind == Node::Kind::ProtocolListWithClass ? 2 : 1))
+        return void(ok = false);
+      auto list = node->getFirstChild();
+      // The protocols of the other two are in a list, which is in a list of protocols
+      if (kind != Node::Kind::ProtocolList) {
+        if (list->getKind() != Node::Kind::ProtocolList || list->getNumChildren() != 1)
+          return void(ok = false);
+        list = list->getFirstChild();
+      } else if (list->getKind() != Node::Kind::TypeList) {
+        return void(ok = false);
+      }
+      typeList(list);
+      if (kind == Node::Kind::ProtocolListWithClass)
+        replay(node->getChild(1), nullptr);
+      ops.push_back(OpComposition);
+      ops.push_back(list->getNumChildren());
+      ops.push_back(kind == Node::Kind::ProtocolList                 ? 0
+                    : kind == Node::Kind::ProtocolListWithAnyObject ? 1
+                                                                     : 2);
+      return;
+    }
+    default:
+      return void(ok = false);
+    }
+  }
+};
+} // namespace
+
+bool swift::_swift_generatedMangledName(NodePointer node, std::string &name) {
+  GeneratedReplay replay;
+  replay.replay(node, nullptr);
+  if (!replay.ok || replay.ops.empty())
+    return false;
+  char buffer[256];
+  auto length = _swift_generatedWriteMangledName(replay.ops.data(), replay.ops.size(), buffer,
+                                                 sizeof(buffer));
+  if (length < 0)
+    return false;
+  if ((size_t)length <= sizeof(buffer)) {
+    name.assign(buffer, length);
+    return true;
+  }
+  name.resize(length);
+  return _swift_generatedWriteMangledName(replay.ops.data(), replay.ops.size(), &name[0],
+                                          length) == length;
+}
+#endif
+
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
 // The demangler that is generated from the grammar of the mangling, which is
 // written in Swift, in `GeneratedDemanglerEntryPoint.swift`.  It writes the
 // text of the symbol into the output buffer as `snprintf` does: it returns how

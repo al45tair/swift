@@ -303,7 +303,8 @@ if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
   list(SORT generated_demangler_sources)
   # What the C++ runtime calls to use it
   list(APPEND generated_demangler_sources
-    "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift")
+    "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift"
+    "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMangledNameWriter.swift")
   if(SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP)
     list(APPEND generated_demangler_sources
       "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMetadataLookup.swift")
