@@ -409,8 +409,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
 
   mutating func unit_module_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     let textMark = beginText()
-    if simplified {
-    } else {
+    if option_module_names {
       if !o1.isEmpty {
         try append(o1)
       }
@@ -7404,8 +7403,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let saved = save()
     guard consume("SC") else { restore(saved); return nil }
     let textMark = beginText()
-    if simplified {
-    } else {
+    if option_module_names {
       try append("__C_Synthesized")
     }
     let result = _Demangler.Entry(kind: .knownModule, text: try endText(textMark))
@@ -7416,8 +7414,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let saved = save()
     guard consume("So") else { restore(saved); return nil }
     let textMark = beginText()
-    if simplified {
-    } else {
+    if option_module_names {
       try append("__C")
     }
     let result = _Demangler.Entry(kind: .knownModule, text: try endText(textMark))
@@ -7428,8 +7425,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let saved = save()
     guard consume("s") else { restore(saved); return nil }
     let textMark = beginText()
-    if simplified {
-    } else {
+    if option_module_names {
       try append("Swift")
     }
     let result = _Demangler.Entry(kind: .knownModule, text: try endText(textMark))
@@ -7643,17 +7639,13 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     guard let o1 = try read_KNOWN_TYPE_KIND() else { restore(saved); return nil }
     _ = o1
     let textMark = beginText()
-    if simplified {
-      if !o1.isEmpty {
-        try append(o1)
-      }
-    } else {
+    if option_module_names {
       if option_stdlib_module {
         try append("Swift.")
       }
-      if !o1.isEmpty {
-        try append(o1)
-      }
+    }
+    if !o1.isEmpty {
+      try append(o1)
     }
     var result = _Demangler.Entry(kind: .standardSubstitutions, text: try endText(textMark))
     result.flags |= o1.flags
@@ -7670,17 +7662,13 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     guard let o2 = try read_KNOWN_TYPE_KIND() else { restore(saved); return nil }
     _ = o2
     let textMark = beginText()
-    if simplified {
-      if !o2.isEmpty {
-        try append(o2)
-      }
-    } else {
+    if option_module_names {
       if option_stdlib_module {
         try append("Swift.")
       }
-      if !o2.isEmpty {
-        try append(o2)
-      }
+    }
+    if !o2.isEmpty {
+      try append(o2)
     }
     var result = _Demangler.Entry(kind: .standardSubstitutions, text: try endText(textMark))
     result.flags |= o2.flags

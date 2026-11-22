@@ -24,7 +24,8 @@ private let hideObjCModuleFlag: UInt32 = 1 << 3
 private let hideDebuggerModuleFlag: UInt32 = 1 << 4
 private let hideLocalNameContextsFlag: UInt32 = 1 << 5
 private let hideClosureSignatureFlag: UInt32 = 1 << 6
-private let knownFlags: UInt32 = (1 << 7) - 1
+private let showModuleNamesFlag: UInt32 = 1 << 7
+private let knownFlags: UInt32 = (1 << 8) - 1
 
 /// What `_swift_generatedDemangleSymbol` returns if this demangler can't make
 /// text of the name: the C++ one can try
@@ -41,7 +42,8 @@ private let failed = -1
 ///   to 6 are for the options that leave things out, so that they are set if `DisplayStdlibModule`,
 ///   `DisplayObjCModule`, `DisplayDebuggerGeneratedModule`, `DisplayLocalNameContexts` or
 ///   `ShowClosureSignature` is off.  The other bits are reserved, and a name is not demangled if
-///   one is set.
+///   one is set.  Bit 7 asks for module names to be written in the simplified text, which leaves
+///   them out otherwise.
 /// - Parameter hiding: `HidingCurrentModule`, the name of a module to leave out, which is
 ///   `hidingLength` bytes, or none.
 /// - Parameter written: Where to put how many bytes were written, if it isn't `NULL`.
@@ -82,7 +84,8 @@ internal func _swift_generatedDemangleSymbol(
     displaysDebuggerGeneratedModule: flags & hideDebuggerModuleFlag == 0,
     displaysLocalNameContexts: flags & hideLocalNameContextsFlag == 0,
     showsClosureSignature: flags & hideClosureSignatureFlag == 0,
-    hidingModule: hidingModule)
+    hidingModule: hidingModule,
+    displaysModuleNames: flags & showModuleNamesFlag != 0 ? true : nil)
   // With no output there is no room for any
   var buffer = unsafe UnsafeMutableBufferPointer<UInt8>(start: nil, count: 0)
   if let output = unsafe output {

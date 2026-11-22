@@ -1001,6 +1001,7 @@ enum : uint32_t {
   GeneratedHideDebuggerModule = 1 << 4,
   GeneratedHideLocalNameContexts = 1 << 5,
   GeneratedHideClosureSignature = 1 << 6,
+  GeneratedShowModuleNames = 1 << 7,
 };
 
 /// The flags to give `_swift_generatedDemangleSymbol` to ask for what `options` ask for, if it can
@@ -1047,6 +1048,16 @@ static bool generatedDemanglerFlags(const Demangle::DemangleOptions &options,
       sameModules(Options::SimplifiedUIDemangleOptions())) {
     flags = GeneratedSimplified;
     return true;
+  }
+  // The same with the names of the modules, which its simplified text leaves out
+  {
+    auto simplifiedWithModules = Options::SimplifiedUIDemangleOptions();
+    simplifiedWithModules.DisplayModuleNames = true;
+    if (options.SynthesizeSugarOnTypes && sameOtherwise(simplifiedWithModules) &&
+        sameModules(Options::SimplifiedUIDemangleOptions())) {
+      flags = GeneratedSimplified | GeneratedShowModuleNames;
+      return true;
+    }
   }
   if (!sameOtherwise(Options()))
     return false;

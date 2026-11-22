@@ -31,6 +31,9 @@ extension _Demangler {
     var showsClosureSignature: Bool
     /// Don't write the module of what is in the module with this name (`HidingCurrentModule`)
     var hidingModule: String
+    /// Write the module that something is in (`DisplayModuleNames`).  If it isn't given, it is written
+    /// unless `simplified`, as in the compiler's simplified options.
+    var displaysModuleNames: Bool?
 
     init(
       simplified: Bool = false,
@@ -42,7 +45,8 @@ extension _Demangler {
       displaysDebuggerGeneratedModule: Bool = true,
       displaysLocalNameContexts: Bool = true,
       showsClosureSignature: Bool = true,
-      hidingModule: String = ""
+      hidingModule: String = "",
+      displaysModuleNames: Bool? = nil
     ) {
       self.simplified = simplified
       self.allowsAllocation = allowsAllocation
@@ -54,6 +58,7 @@ extension _Demangler {
       self.displaysLocalNameContexts = displaysLocalNameContexts
       self.showsClosureSignature = showsClosureSignature
       self.hidingModule = hidingModule
+      self.displaysModuleNames = displaysModuleNames
     }
 
     /// What the machine is asked.  The simplified options of the compiler write sugar, whatever
@@ -63,7 +68,8 @@ extension _Demangler {
         simplified: simplified, retroactive: showsRetroactiveConformances,
         sugar: synthesizesSugar || simplified, stdlibModule: displaysStdlibModule,
         objcModule: displaysObjCModule, debuggerModule: displaysDebuggerGeneratedModule,
-        localNameContexts: displaysLocalNameContexts, closureSignature: showsClosureSignature)
+        localNameContexts: displaysLocalNameContexts, closureSignature: showsClosureSignature,
+        moduleNames: displaysModuleNames ?? !simplified)
     }
   }
 }

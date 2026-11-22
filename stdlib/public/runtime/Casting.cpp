@@ -267,94 +267,17 @@ swift::swift_getFunctionFullNameFromMangledName(
       return TypeNamePair{nullptr, 0};
   }
 
-  // Read-only lookup failed. Demangle and cache the entry.
-  std::string demangled;
-  StackAllocatedDemangler<1024> Dem;
-  NodePointer node = Dem.demangleSymbol(mangledName);
-  if (!node) {
+  // Read-only lookup failed. Demangle and cache the entry. The simplified text
+  // of a function is its name and its labels, without types, and the options
+  // keep the modules, as in `main.Foo.bar(a:b:)`.
+  auto options = Demangle::DemangleOptions::SimplifiedUIDemangleOptions();
+  options.DisplayModuleNames = true;
+  std::string demangled = demangleSymbolForRuntime(mangledName, options);
+
+  // A name that can't be demangled is given back as it is, and one that isn't
+  // of a function doesn't end in its labels.
+  if (demangled.empty() || demangled == mangledName || demangled.back() != ')')
     return TypeNamePair{nullptr, 0};
-  }
-
-  // Form the demangled string from the node tree.
-  node = node->findByKind(Demangle::Node::Kind::Function, /*maxDepth=*/3);
-  if (!node || node->getNumChildren() < 3) {
-    // we normally expect Class/Identifier/Type, but don't need `Type`
-    return TypeNamePair{nullptr, 0};
-  }
-
-  // Class identifier:
-  auto clazz = node->findByKind(Demangle::Node::Kind::Class, 1);
-  if (clazz) {
-    if (auto module = clazz->findByKind(Demangle::Node::Kind::Module, 1)) {
-      demangled += module->getText();
-      demangled += ".";
-    }
-    if (auto clazzIdent = clazz->findByKind(Demangle::Node::Kind::Identifier, 1)) {
-      demangled += clazzIdent->getText();
-      demangled += ".";
-    }
-  }
-
-  // Function identifier:
-  NodePointer funcIdent = nullptr; // node == Function
-  for (size_t i = 0; i < node->getNumChildren(); ++i) {
-    if (node->getChild(i)->getKind() == Demangle::Node::Kind::Identifier) {
-      funcIdent = node->getChild(i);
-    }
-  }
-
-  // We always expect to work with functions here and they must have idents
-  if (!funcIdent) {
-    return TypeNamePair{nullptr, 0};
-  }
-  assert(funcIdent->getKind() == Demangle::Node::Kind::Identifier);
-  demangled += funcIdent->getText();
-  demangled += "(";
-
-  if (auto labelList = node->findByKind(Demangle::Node::Kind::LabelList, /*maxDepth=*/1)) {
-    if (labelList->getNumChildren()) {
-      size_t paramIdx = 0;
-      while (paramIdx < labelList->getNumChildren()) {
-        auto labelIdentifier = labelList->getChild(paramIdx++);
-        if (labelIdentifier) {
-          if (labelIdentifier->getKind() == Demangle::Node::Kind::Identifier) {
-            demangled += labelIdentifier->getText();
-            demangled += ":";
-          } else if (labelIdentifier->getKind() ==
-                     Demangle::Node::Kind::FirstElementMarker) {
-            demangled += "_:";
-          }
-        }
-      }
-    } else if (auto argumentTuple = node->findByKind(
-                   Demangle::Node::Kind::ArgumentTuple, /*maxDepth=*/5)) {
-      // LabelList was empty.
-        //
-        // The function has no labels at all, but could have some parameters...
-        // we need to check for their count, and render it as e.g. (::) for two
-        // anonymous parameters.
-        auto params = argumentTuple->getFirstChild();
-        if (auto paramsType = params->getFirstChild()) {
-          if (paramsType->getKind() != Demangle::Node::Kind::Tuple) {
-            // was a single, unnamed, parameter
-            demangled += "_:";
-          } else {
-            // there are a few parameters; find out how many
-            while (params && params->getFirstChild() &&
-                   params->getFirstChild()->getKind() !=
-                       Demangle::Node::Kind::TupleElement) {
-              params = params->getFirstChild();
-            }
-            if (params) {
-              for (size_t i = 0; i < params->getNumChildren(); ++i) {
-                demangled += "_:";
-              }
-            }
-          }
-        }
-    }
-  }
-  demangled += ")";
 
   // We have to copy the string to be able to refer to it "forever":
   auto copy = (char *)malloc(mangledNameLength);
