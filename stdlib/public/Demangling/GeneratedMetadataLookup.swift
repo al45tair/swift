@@ -2179,3 +2179,61 @@ internal func _swift_generatedShapeExpressionMetatypes(
     }
   }
 }
+
+/// Where a generic parameter is, which is what a name that is only one is
+@available(SwiftStdlib 6.4, *)
+private struct GenericParameterReference: BitwiseCopyable {
+  var depth: UInt32
+  var index: UInt32
+}
+
+/// Reads a name that has to be a generic parameter, and nothing else
+@available(SwiftStdlib 6.4, *)
+private struct GenericParameterBuilder: _Demangler.SimpleTypeBuilder {
+  typealias Value = GenericParameterReference
+  typealias Address = UInt
+
+  func other() -> Value? { return nil }
+
+  mutating func genericParameter(depth: Int, index: Int) -> Value? {
+    guard depth >= 0, index >= 0, depth <= Int(UInt32.max), index <= Int(UInt32.max) else { return nil }
+    return GenericParameterReference(depth: UInt32(depth), index: UInt32(index))
+  }
+
+  mutating func genericParameter(_ index: _Demangler.GenericParamIndex) -> Value? {
+    return genericParameter(depth: index.depth, index: index.index)
+  }
+}
+
+/// The depth and index of the generic parameter that `name`, `length` bytes, is the mangled name of.
+/// It has the Swift calling convention, and `MetadataLookup.cpp` declares it with `SWIFT_CC(swift)`.
+///
+/// - Returns: 0 if it is one, which `depth` and `index` are, -1 if the name is of something else, and
+///   -2 if the name can't be read.
+@available(SwiftStdlib 6.4, *)
+@_silgen_name("_swift_generatedGenericParameterReference")
+@usableFromInline
+internal func _swift_generatedGenericParameterReference(
+  _ name: UnsafePointer<CChar>?,
+  _ length: Int,
+  _ depth: UnsafeMutablePointer<UInt32>?,
+  _ index: UnsafeMutablePointer<UInt32>?
+) -> Int {
+  guard length > 0, let name = unsafe name, let depth = unsafe depth, let index = unsafe index else {
+    return -1
+  }
+  let bytes = unsafe UnsafeBufferPointer(
+    start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
+  var builder = GenericParameterBuilder()
+  do throws(_Demangler.DemangleError) {
+    let value = unsafe try _Demangler.demangleType(bytes.span, builder: &builder)
+    unsafe depth.pointee = value.depth
+    unsafe index.pointee = value.index
+    return 0
+  } catch {
+    switch error {
+      case .builderFailed, .unsupported: return -1
+      default: return -2
+    }
+  }
+}

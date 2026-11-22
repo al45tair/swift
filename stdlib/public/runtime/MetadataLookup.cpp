@@ -5242,10 +5242,10 @@ SubstGenericParametersFromWrittenArgs::getWitnessTable(const Metadata *type,
   return nullptr;
 }
 
-/// Demangle the given type name to a generic parameter reference, which
-/// will be returned as (depth, index).
+/// Demangle the given type name to a generic parameter reference with the C++
+/// demangler, which will be returned as (depth, index).
 static std::optional<std::pair<unsigned, unsigned>>
-demangleToGenericParamRef(StringRef typeName) {
+demangleToGenericParamRefWithCxx(StringRef typeName) {
   StackAllocatedDemangler<1024> demangler;
   NodePointer node = demangler.demangleType(typeName);
   if (!node)
@@ -5259,6 +5259,45 @@ demangleToGenericParamRef(StringRef typeName) {
 
   return std::pair<unsigned, unsigned>(node->getChild(0)->getIndex(),
                                        node->getChild(1)->getIndex());
+}
+
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+// The generated lookup's entry for the name of a generic parameter, which is in
+// `GeneratedMetadataLookup.swift`
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedGenericParameterReference(const char *name,
+                                                   size_t length,
+                                                   uint32_t *depth,
+                                                   uint32_t *index);
+#endif
+
+/// Demangle the given type name to a generic parameter reference, which
+/// will be returned as (depth, index).
+static std::optional<std::pair<unsigned, unsigned>>
+demangleToGenericParamRef(StringRef typeName) {
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+  if (auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP()) {
+    uint32_t depth = 0, index = 0;
+    intptr_t status = _swift_generatedGenericParameterReference(
+        typeName.data(), typeName.size(), &depth, &index);
+    if (status == 0 || status == -1) {
+      std::optional<std::pair<unsigned, unsigned>> found;
+      if (status == 0)
+        found = std::pair<unsigned, unsigned>(depth, index);
+      if (mode >= 2 && found != demangleToGenericParamRefWithCxx(typeName))
+        swift::fatalError(0, "generated metadata lookup of the generic parameter "
+                             "'%.*s' (hex %s) differs from the other\n",
+                          (int)typeName.size(), typeName.data(),
+                          generatedLookupHex(typeName).c_str());
+      return found;
+    }
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    // It can't be read, and there is no C++ demangler to try
+    return std::nullopt;
+#endif
+  }
+#endif
+  return demangleToGenericParamRefWithCxx(typeName);
 }
 
 bool swift::_gatherWrittenGenericParameters(
