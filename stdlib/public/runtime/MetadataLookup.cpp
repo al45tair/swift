@@ -3832,9 +3832,16 @@ static bool tryGeneratedMetadataLookup(
   // Try the generated demangler first, which makes the metadata from what it
   // reads, and says if it can't, which is for most of what there is.
   //
-  auto mode = generatedLookupDepth >= maximumGeneratedLookupDepth
-                  ? 0
-                  : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
+  if (generatedLookupDepth >= maximumGeneratedLookupDepth) {
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    // There is no C++ lookup to leave it to
+    out = TypeLookupError("Lookups of types by name are nested too deeply");
+    return true;
+#else
+    return false;
+#endif
+  }
+  auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
   if (mode) {
     uintptr_t generated = 0;
     uint8_t generatedOwnership = 0;
