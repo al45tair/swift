@@ -2816,6 +2816,19 @@ intptr_t _swift_rt_getTypeDescriptor(const Metadata *metadata,
   return 0;
 }
 
+/// The error that the last runtime function that the generated lookup called gave, which the lookup
+/// returns if it fails because of that.  It is kept per thread, and is let go of when it is taken.
+static thread_local TypeLookupError *generatedLookupError = nullptr;
+
+template <class T>
+static bool noteGeneratedError(TypeLookupErrorOr<T> &result) {
+  if (!result.isError())
+    return false;
+  delete generatedLookupError;
+  generatedLookupError = new TypeLookupError(*result.getError());
+  return true;
+}
+
 /// Makes the metadata of a generic type from its descriptor, its arguments and
 /// the metadata of its parent, if it has one, as `createBoundGenericType` does,
 /// which checks what the arguments have to satisfy.
@@ -2844,7 +2857,7 @@ static intptr_t makeGeneratedBoundGeneric(
   auto type = builder.createBoundGenericType(
       decl, built, DecodedMetadataBuilder::BuiltType(parent));
   generatedLookupIsRunning = wasRunning;
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3046,7 +3059,7 @@ static intptr_t makeGeneratedNominal(
       StringRef(container.name, container.length) == MANGLING_MODULE_OBJC) {
     auto type =
         builder.createObjCClassType(std::string(component.name, component.length));
-    if (type.isError() || !type.getType() || !type.getType().isMetadata())
+    if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
       return -1;
     *result = type.getType().getMetadata();
     return 0;
@@ -3167,7 +3180,7 @@ intptr_t _swift_rt_getDependentMember(const Metadata *base, uintptr_t protocol,
   auto type = builder.createDependentMemberType(
       StringRef(name, length), DecodedMetadataBuilder::BuiltType(base),
       DecodedMetadataBuilder::BuiltProtocolDecl(protocol));
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3258,7 +3271,7 @@ intptr_t _swift_rt_getExtendedExistential(uintptr_t shape, bool unique,
         reinterpret_cast<const void *>(arguments[i])));
   }
   auto type = builder.createSymbolicExtendedExistentialType(node, built);
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3297,7 +3310,7 @@ intptr_t _swift_rt_getOpaque(uintptr_t target, bool indirect,
       node, llvm::ArrayRef<llvm::ArrayRef<DecodedMetadataBuilder::BuiltType>>(
                 level),
       (unsigned)ordinal);
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3354,7 +3367,7 @@ intptr_t _swift_rt_getBuiltinByMangling(const char *name, size_t length,
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
   auto type = builder.createBuiltinType(StringRef(), StringRef(name, length));
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3376,7 +3389,7 @@ intptr_t _swift_rt_getPack(const uintptr_t *elements, size_t count,
         reinterpret_cast<const void *>(elements[i])));
   }
   auto pack = builder.createPackType(built);
-  if (pack.isError() || !pack.getType() || !pack.getType().isMetadataPack())
+  if (noteGeneratedError(pack) || !pack.getType() || !pack.getType().isMetadataPack())
     return -1;
   *result = reinterpret_cast<uintptr_t>(pack.getType().Ptr);
   return 0;
@@ -3440,7 +3453,7 @@ intptr_t _swift_rt_getTuple(const uintptr_t *elements, size_t count,
       demangler, [](unsigned, unsigned) { return nullptr; },
       [](const Metadata *, unsigned) { return nullptr; });
   auto type = builder.createTupleType(builtElements, builtLabels);
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3488,7 +3501,7 @@ intptr_t _swift_rt_getProtocolComposition(const uintptr_t *protocols,
       DecodedMetadataBuilder::BuiltType(
           reinterpret_cast<const Metadata *>(superclass)),
       classBound);
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3526,7 +3539,7 @@ intptr_t _swift_rt_getFunction(const uintptr_t *params, size_t count,
           reinterpret_cast<const Metadata *>(resultType)),
       flags, ExtendedFunctionTypeFlags(), FunctionMetadataDifferentiabilityKind(),
       DecodedMetadataBuilder::BuiltType(), DecodedMetadataBuilder::BuiltType());
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3652,7 +3665,7 @@ intptr_t _swift_rt_getFunctionFull(const GeneratedLookupParameter *params,
       flags, extFlags, diffKind,
       BuiltType(reinterpret_cast<const Metadata *>(function->globalActor)),
       BuiltType(reinterpret_cast<const Metadata *>(function->thrownError)));
-  if (type.isError() || !type.getType() || !type.getType().isMetadata())
+  if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
   return 0;
@@ -3770,13 +3783,36 @@ static TypeLookupErrorOr<TypeInfo> lookUpGeneratedLookupWithCxx(
                                     substGenericParam, substWitnessTable);
 }
 
+/// The error for a name that the generated lookup says can't be made: `status` is -2 minus
+/// its `Failure`, and `pending` is the error of the runtime function that it failed in, if there was one.
+static TypeLookupError generatedLookupFailure(intptr_t status,
+                                              TypeLookupError *pending) {
+  if (pending) {
+    TypeLookupError error = *pending;
+    delete pending;
+    return error;
+  }
+  switch (status) {
+  case -3:
+    return TypeLookupError::unsupported(
+        "Cannot build metadata for this kind of type");
+  case -4:
+    return TypeLookupError("Failed to create type decl");
+  case -5:
+    return TypeLookupError("Not the mangled name of a type");
+  default:
+    return TypeLookupError("Failed to build the type");
+  }
+}
+
 /// Looks the name up with the generated lookup, which makes the metadata from what it reads.
 /// It returns false if it can't, which is for the C++ lookup to do.
 static bool tryGeneratedMetadataLookup(
     MetadataRequest request, StringRef typeName,
     const void *const *origArgumentVector,
     const SubstGenericParameterFn &substGenericParam,
-    const SubstDependentWitnessTableFn &substWitnessTable, TypeInfo &out) {
+    const SubstDependentWitnessTableFn &substWitnessTable,
+    TypeLookupErrorOr<TypeInfo> &out) {
   auto lookUpWithCxx = [&] {
     return lookUpGeneratedLookupWithCxx(request, typeName, origArgumentVector,
                                         substGenericParam, substWitnessTable);
@@ -3805,10 +3841,14 @@ static bool tryGeneratedMetadataLookup(
         typeName.data(), typeName.size(), &substGenericParam, &generated,
         &generatedOwnership);
     bool found = status == 0;
+    // A name that the generated lookup says can't be made, and why
+    bool failed = status <= -3;
     generatedLookupIsRunning = false;
+    TypeLookupError *pending = generatedLookupError;
+    generatedLookupError = nullptr;
     if (mode >= 3) {
-      countGeneratedLookup(found);
-      if (!found) {
+      countGeneratedLookup(found || failed);
+      if (!found && !failed) {
         int reason = status == -2 ? 1 : 0;
         if (status != -2) {
           // Does the C++ lookup make it?  If not, nothing is left to do
@@ -3820,20 +3860,25 @@ static bool tryGeneratedMetadataLookup(
         logSkippedGeneratedLookup(typeName, reason);
       }
     }
-    if (mode >= 2 && status == -2) {
-      // A name that the generated demangler can't read has to be one that the
-      // other can't make a type of either
+    if (mode >= 2 && (status == -2 || failed)) {
+      // A name that the generated demangler can't read, or that it says can't be made, has to be one
+      // that the other can't make a type of either
       auto result = lookUpWithCxx();
       if (!result.isError() && result.getType() &&
           result.getType().getMetadata()) {
         swift::fatalError(
-            0, "generated metadata lookup couldn't read '%.*s' (hex %s), which the "
+            0, "generated metadata lookup couldn't make '%.*s' (hex %s), which the "
                "other found as %p\n",
             (int)typeName.size(), typeName.data(),
             generatedLookupHex(typeName).c_str(),
             (const void *)result.getType().getMetadata());
       }
     }
+    if (failed) {
+      out = generatedLookupFailure(status, pending);
+      return true;
+    }
+    delete pending;
     if (found) {
       auto *metadata = reinterpret_cast<const Metadata *>(generated);
       TypeReferenceOwnership ownership;
@@ -3870,7 +3915,7 @@ static bool tryGeneratedMetadataLookup(
         }
       }
       out = info;
-    return true;
+      return true;
     }
   }
   return false;
@@ -3944,7 +3989,7 @@ swift_getTypeByMangledNameImpl(MetadataRequest request, StringRef typeName,
   auto dotPos = getDotPosForConvenienceSyntax();
 #if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
   if (dotPos == llvm::StringRef::npos) {
-    TypeInfo found;
+    TypeLookupErrorOr<TypeInfo> found = TypeInfo();
     if (tryGeneratedMetadataLookup(request, typeName, origArgumentVector,
                                    substGenericParam, substWitnessTable, found))
       return found;

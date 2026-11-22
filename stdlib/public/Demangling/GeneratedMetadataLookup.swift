@@ -360,11 +360,27 @@ private let nameRoomBytes = 512
 private let found = 0
 
 /// What it returns if the C++ runtime has to look the name up because the builder doesn't make
-/// something in it
+/// something in it, and doesn't say why
 private let unsupported = -1
 
 /// What it returns if the C++ runtime has to look the name up because the demangler can't read it
 private let unreadable = -2
+
+/// Why the builder didn't make a type, when it says: the lookup returns `failureBase - rawValue`,
+/// and the name isn't looked up by the C++ runtime then
+private enum Failure: UInt8 {
+  /// The builder wasn't asked, or doesn't say
+  case none = 0
+  /// A kind of type that metadata isn't made of, such as a sugared type or a type of SIL
+  case unsupported
+  /// A type or protocol that isn't there
+  case notFound
+  /// A name that isn't of a type, or isn't whole
+  case invalid
+  /// Something that the runtime didn't accept, such as a generic requirement that isn't met
+  case rejected
+}
+private let failureBase = -2
 
 /// What a context that is found by its name is
 private enum ContextKind: UInt {
@@ -670,6 +686,14 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// The `SubstGenericParameterFn` that the lookup was given, or none
   let substitution: UnsafeRawPointer?
 
+  /// Why the builder said no, which is the first reason that it gave, kept where the lookup can read it
+  private let failure: UnsafeMutablePointer<Failure>
+
+  private func decline<T>(_ reason: Failure) -> T? {
+    if unsafe failure.pointee == .none { unsafe failure.pointee = reason }
+    return nil
+  }
+
   /// How the type is held, which is the bits of `TypeReferenceOwnership` that the lookup gives
   /// back: 1 is weak, 2 is unowned and 4 is unmanaged
   var ownership: UInt8 = 0
@@ -685,13 +709,17 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private var names: NameStore
 
   init(
-    substitution: UnsafeRawPointer?, contextRoom: UnsafeMutableBufferPointer<Context>,
+    substitution: UnsafeRawPointer?, failure: UnsafeMutablePointer<Failure>, contextRoom: UnsafeMutableBufferPointer<Context>,
     nameRoom: UnsafeMutableBufferPointer<UInt8>
   ) {
     unsafe self.substitution = substitution
+    unsafe self.failure = failure
     unsafe self.contexts = SpillingBuffer(room: contextRoom)
     unsafe self.names = NameStore(room: nameRoom)
   }
+
+  /// Whether there are types or protocols that are found by their names, which aren't looked up yet
+  var hasNamedTypes: Bool { return contextCount > 0 }
 
   private func context(_ index: Int) -> Context {
     return contexts[index]
@@ -732,7 +760,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .related(let name, let tag):
         // A type that the Clang importer makes, which has a tag
         return addContext(kind: kind, parent: parentIndex, name: name.span, related: tag.span)
-      default: return nil
+      default: return decline(.invalid)
     }
   }
 
@@ -830,11 +858,11 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return current
   }
 
-  func other() -> BuiltValue? { return nil }
+  func other() -> BuiltValue? { return decline(.unsupported) }
 
   /// The metadata of what a value is, which for a protocol is the existential type of it
   func type(of value: BuiltValue) -> MetadataPointer? {
-    guard let value = evaluate(value, lane: nil) else { return nil }
+    guard let value = evaluate(value, lane: nil) else { return decline(.invalid) }
     if let protocolReference = value.protocolReference {
       return composition(of: protocolReference)
     }
@@ -886,39 +914,39 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     }
     switch operations[index] {
       case .named(let context, let arguments, let levels):
-        guard let evaluated = evaluate(all: arguments, lane: lane) else { return nil }
+        guard let evaluated = evaluate(all: arguments, lane: lane) else { return decline(.invalid) }
         return makeNamed(context, arguments: evaluated, levels: levels)
       case .parameter(let pack):
         guard let lane else { return .parameter(unsafe Substitution(pack)) }
-        guard let elements = packElements(pack), lane < elements.count else { return nil }
+        guard let elements = packElements(pack), lane < elements.count else { return decline(.invalid) }
         return BuiltValue(elements[lane])
       case .bound(let descriptor, let arguments):
-        guard let evaluated = evaluate(all: arguments, lane: lane) else { return nil }
+        guard let evaluated = evaluate(all: arguments, lane: lane) else { return decline(.invalid) }
         return makeBound(descriptor, evaluated)
       case .tuple(let elements, let labels):
-        guard let evaluated = evaluate(all: elements, lane: lane) else { return nil }
+        guard let evaluated = evaluate(all: elements, lane: lane) else { return decline(.invalid) }
         return makeTuple(evaluated, labels)
       case .function(let parameters, let flags, let result, var shape):
         guard let evaluated = evaluate(all: parameters, lane: lane),
           let result = evaluate(result, lane: lane)
-        else { return nil }
+        else { return decline(.invalid) }
         if let globalActor = shape.globalActor {
-          guard let evaluatedActor = evaluate(globalActor, lane: lane) else { return nil }
+          guard let evaluatedActor = evaluate(globalActor, lane: lane) else { return decline(.invalid) }
           shape.globalActor = evaluatedActor
         }
         if let thrownError = shape.thrownError {
-          guard let evaluatedError = evaluate(thrownError, lane: lane) else { return nil }
+          guard let evaluatedError = evaluate(thrownError, lane: lane) else { return decline(.invalid) }
           shape.thrownError = evaluatedError
         }
         return makeFunction(evaluated, flags, result, shape)
       case .metatype(let instance):
-        guard let instance = evaluate(instance, lane: lane) else { return nil }
+        guard let instance = evaluate(instance, lane: lane) else { return decline(.invalid) }
         return makeMetatype(instance)
       case .existentialMetatype(let instance):
-        guard let instance = evaluate(instance, lane: lane) else { return nil }
+        guard let instance = evaluate(instance, lane: lane) else { return decline(.invalid) }
         return makeExistentialMetatype(instance)
       case .member(let base, let name, let protocolValue):
-        guard let base = evaluate(base, lane: lane) else { return nil }
+        guard let base = evaluate(base, lane: lane) else { return decline(.invalid) }
         return makeMember(of: base, name, protocolValue)
     }
   }
@@ -926,7 +954,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func evaluate(all values: [BuiltValue], lane: Int?) -> [BuiltValue]? {
     var result: [BuiltValue] = []
     for value in values {
-      guard let evaluated = evaluate(value, lane: lane) else { return nil }
+      guard let evaluated = evaluate(value, lane: lane) else { return decline(.invalid) }
       result.append(evaluated)
     }
     return result
@@ -951,10 +979,10 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     var result: [(metadata: MetadataPointer, index: Int)] = []
     for (index, value) in values.enumerated() {
       if case .expansion(let pack) = value {
-        guard let elements = packElements(pack) else { return nil }
+        guard let elements = packElements(pack) else { return decline(.invalid) }
         for element in elements { result.append((element, index)) }
       } else {
-        guard let metadata = type(of: value) else { return nil }
+        guard let metadata = type(of: value) else { return decline(.invalid) }
         result.append((metadata, index))
       }
     }
@@ -975,7 +1003,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     if context(index).kind == .protocol {
       return withComponents(of: index, arguments: Span(), levels: Span()) { components, _ in
         var result: ProtocolPointer? = nil
-        guard unsafe getProtocolByName(components, &result) == 0, let result else { return nil }
+        guard unsafe getProtocolByName(components, &result) == 0, let result else { return decline(.notFound) }
         return BuiltValue(result)
       }
     }
@@ -992,7 +1020,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       components, arguments in
       var result: MetadataPointer? = nil
       guard unsafe getNominalByName(components, arguments, &result) == 0, let result
-      else { return nil }
+      else { return decline(.notFound) }
       return BuiltValue(result)
     }
   }
@@ -1060,7 +1088,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         of: GenericArgument.self, capacity: arguments.count
       ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
         for i in 0..<arguments.count {
-          guard let argument = genericArgument(of: arguments[i]) else { return nil }
+          guard let argument = genericArgument(of: arguments[i]) else { return decline(.invalid) }
           converted.append(argument)
         }
         return withTemporaryAllocation(
@@ -1086,7 +1114,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case .descriptor, .expansion, .deferred, .shape, .opaqueDescriptor: return nil
       case .pack(let pack): return GenericArgument(pack)
       case .type, .protocol, .context:
-        guard let metadata = type(of: argument) else { return nil }
+        guard let metadata = type(of: argument) else { return decline(.invalid) }
         return GenericArgument(metadata)
     }
   }
@@ -1097,12 +1125,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       of: GenericArgument.self, capacity: arguments.count
     ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
       for argument in arguments {
-        guard let argument = genericArgument(of: argument) else { return nil }
+        guard let argument = genericArgument(of: argument) else { return decline(.invalid) }
         converted.append(argument)
       }
       var result: MetadataPointer? = nil
       guard unsafe getBoundGeneric(descriptor, converted.span, &result) == 0, let result
-      else { return nil }
+      else { return decline(.rejected) }
       return BuiltValue(result)
     }
   }
@@ -1129,7 +1157,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       }
       return unsafe getTuple(metadata.span, references.span, &result)
     }
-    guard status == 0, let result else { return nil }
+    guard status == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1137,15 +1165,15 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     _ parameters: [BuiltValue], _ flags: [ParameterFlags], _ result: BuiltValue,
     _ shape: FunctionShape
   ) -> BuiltValue? {
-    guard let types = spliced(parameters), let resultType = type(of: result) else { return nil }
+    guard let types = spliced(parameters), let resultType = type(of: result) else { return decline(.invalid) }
     var globalActor: MetadataPointer? = nil
     if let actor = shape.globalActor {
-      guard let metadata = type(of: actor) else { return nil }
+      guard let metadata = type(of: actor) else { return decline(.invalid) }
       globalActor = metadata
     }
     var thrownError: MetadataPointer? = nil
     if let error = shape.thrownError {
-      guard let metadata = type(of: error) else { return nil }
+      guard let metadata = type(of: error) else { return decline(.invalid) }
       thrownError = metadata
     }
     var description = FunctionDescription(
@@ -1155,22 +1183,22 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     let converted = types.map { FunctionParameter(type: $0.metadata, flags: flags[$0.index]) }
     var made: MetadataPointer? = nil
     guard unsafe getFunctionFull(converted.span, &description, &made) == 0, let made else {
-      return nil
+      return decline(.rejected)
     }
     return BuiltValue(made)
   }
 
   private func makeMetatype(_ instance: BuiltValue) -> BuiltValue? {
-    guard let instance = type(of: instance) else { return nil }
+    guard let instance = type(of: instance) else { return decline(.invalid) }
     var result: MetadataPointer? = nil
-    guard unsafe getMetatype(instance, &result) == 0, let result else { return nil }
+    guard unsafe getMetatype(instance, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
   private func makeExistentialMetatype(_ instance: BuiltValue) -> BuiltValue? {
-    guard let instance = type(of: instance) else { return nil }
+    guard let instance = type(of: instance) else { return decline(.invalid) }
     var result: MetadataPointer? = nil
-    guard unsafe getExistentialMetatype(instance, &result) == 0, let result else { return nil }
+    guard unsafe getExistentialMetatype(instance, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1179,10 +1207,10 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   ) -> BuiltValue? {
     guard let base = type(of: base),
       let protocolReference = evaluate(protocolValue, lane: nil)?.protocolReference
-    else { return nil }
+    else { return decline(.invalid) }
     var result: MetadataPointer? = nil
     guard unsafe getDependentMember(base, protocolReference, name.span, &result) == 0, let result
-    else { return nil }
+    else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1190,7 +1218,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func composition(of protocolReference: ProtocolPointer) -> MetadataPointer? {
     let one: InlineArray<1, ProtocolPointer> = [protocolReference]
     var result: MetadataPointer? = nil
-    guard unsafe getProtocolComposition(one.span, nil, false, &result) == 0 else { return nil }
+    guard unsafe getProtocolComposition(one.span, nil, false, &result) == 0 else { return decline(.rejected) }
     return result
   }
 
@@ -1203,12 +1231,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       of: ProtocolPointer.self, capacity: list.count
     ) { (protocols: inout OutputSpan<ProtocolPointer>) -> MetadataPointer? in
       for i in 0..<list.count {
-        guard let reference = evaluate(list[i], lane: nil)?.protocolReference else { return nil }
+        guard let reference = evaluate(list[i], lane: nil)?.protocolReference else { return decline(.invalid) }
         protocols.append(reference)
       }
       var result: MetadataPointer? = nil
       guard unsafe getProtocolComposition(protocols.span, superclass, classBound, &result) == 0
-      else { return nil }
+      else { return decline(.rejected) }
       return result
     }
   }
@@ -1227,7 +1255,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     switch status {
       case 0: return BuiltValue(unsafe MetadataPointer(result))
       case 1: return .descriptor(unsafe DescriptorPointer(result))
-      default: return nil
+      default: return decline(.invalid)
     }
   }
 
@@ -1263,7 +1291,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         guard let pack = substitution.pack else { return nil }
         countedPack = pack
       case .some(.pack(let pack)): countedPack = pack
-      default: return nil
+      default: return decline(.invalid)
     }
     // `repeat each T` is the pack of `T`
     if case .deferred(let index, _) = pattern, case .parameter(let pack) = operations[index],
@@ -1271,12 +1299,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     {
       return .expansion(pack)
     }
-    guard let elements = packElements(countedPack) else { return nil }
+    guard let elements = packElements(countedPack) else { return decline(.invalid) }
     var made: [MetadataPointer] = []
     for lane in 0..<elements.count {
       guard let value = evaluate(pattern, lane: lane), !value.isExpansion,
         let metadata = type(of: value)
-      else { return nil }
+      else { return decline(.invalid) }
       made.append(metadata)
     }
     guard let pack = makePack(made) else { return nil }
@@ -1292,7 +1320,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
 
   private func makePack(_ elements: [MetadataPointer]) -> PackPointer? {
     var result: PackPointer? = nil
-    guard unsafe getPack(elements.span, &result) == 0 else { return nil }
+    guard unsafe getPack(elements.span, &result) == 0 else { return decline(.rejected) }
     return result
   }
 
@@ -1302,24 +1330,24 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     switch count {
       case .integer(let value): length = value
       case .parameter(let substitution): length = Int(bitPattern: unsafe substitution.bits)
-      default: return nil
+      default: return decline(.invalid)
     }
-    guard let element = type(of: element) else { return nil }
+    guard let element = type(of: element) else { return decline(.invalid) }
     var result: MetadataPointer? = nil
-    guard unsafe getFixedArray(length, element, &result) == 0, let result else { return nil }
+    guard unsafe getFixedArray(length, element, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
   mutating func builtinVector(element: BuiltValue, count: Int) -> BuiltValue? {
-    guard count > 0, let element = type(of: element) else { return nil }
+    guard count > 0, let element = type(of: element) else { return decline(.invalid) }
     var result: MetadataPointer? = nil
-    guard unsafe getBuiltinVector(element, count, &result) == 0, let result else { return nil }
+    guard unsafe getBuiltinVector(element, count, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
   mutating func objcProtocolFromReference(address: UInt) -> BuiltValue? {
     var result: ProtocolPointer? = nil
-    guard unsafe getObjCProtocolFromReference(address, &result) == 0, let result else { return nil }
+    guard unsafe getObjCProtocolFromReference(address, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1349,13 +1377,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       of: MetadataPointer.self, capacity: arguments.count
     ) { (metadata: inout OutputSpan<MetadataPointer>) -> BuiltValue? in
       for i in 0..<arguments.count {
-        guard let argument = type(of: arguments[i]) else { return nil }
+        guard let argument = type(of: arguments[i]) else { return decline(.invalid) }
         metadata.append(argument)
       }
       var result: MetadataPointer? = nil
       guard unsafe getExtendedExistential(
         shape.address, shape.isUnique, metadata.span, &result) == 0, let result
-      else { return nil }
+      else { return decline(.rejected) }
       return BuiltValue(result)
     }
   }
@@ -1385,7 +1413,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     var result: MetadataPointer? = nil
     guard unsafe getOpaque(
       reference.address, reference.isIndirect, arguments, UInt(index), &result) == 0, let result
-    else { return nil }
+    else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1400,7 +1428,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       of: GenericArgument.self, capacity: arguments.arguments.count
     ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
       for i in 0..<arguments.arguments.count {
-        guard let argument = genericArgument(of: arguments.arguments[i]) else { return nil }
+        guard let argument = genericArgument(of: arguments.arguments[i]) else { return decline(.invalid) }
         converted.append(argument)
       }
       return opaque(decl, arguments: converted.span, index)
@@ -1424,12 +1452,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       of: GenericArgument.self, capacity: arguments.count
     ) { (converted: inout OutputSpan<GenericArgument>) -> BuiltValue? in
       for i in 0..<arguments.count {
-        guard let argument = genericArgument(of: arguments[i]) else { return nil }
+        guard let argument = genericArgument(of: arguments[i]) else { return decline(.invalid) }
         converted.append(argument)
       }
       var result: MetadataPointer? = nil
       guard unsafe getBoundGeneric(descriptor, converted.span, &result) == 0, let result
-      else { return nil }
+      else { return decline(.rejected) }
       return BuiltValue(result)
     }
   }
@@ -1518,7 +1546,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     var result: ProtocolPointer? = nil
     guard unsafe getProtocolFromRef(reference.address, reference.isIndirect, &result) == 0,
       let result
-    else { return nil }
+    else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1596,7 +1624,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   private func builtin(mangling first: UInt8, _ second: UInt8) -> BuiltValue? {
     let name: InlineArray<2, UInt8> = [first, second]
     var result: MetadataPointer? = nil
-    guard unsafe getBuiltinByMangling(name.span, &result) == 0, let result else { return nil }
+    guard unsafe getBuiltinByMangling(name.span, &result) == 0, let result else { return decline(.rejected) }
     return BuiltValue(result)
   }
 
@@ -1612,7 +1640,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case 128: return builtin(Builtin.Int128.self)
       case 256: return builtin(Builtin.Int256.self)
       case 512: return builtin(Builtin.Int512.self)
-      default: return nil
+      default: return decline(.invalid)
     }
   }
 
@@ -1623,7 +1651,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
       case 64: return builtin(Builtin.FPIEEE64.self)
       case 80: return builtin(Builtin.FPIEEE80.self)
       case 128: return builtin(Builtin.FPIEEE128.self)
-      default: return nil
+      default: return decline(.invalid)
     }
   }
 
@@ -1750,12 +1778,12 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     if shape.bits.contains(.async) { options |= 1 }
     if shape.bits.contains(.throws) { options |= 2 }
     if shape.bits.contains(.sendable) { options |= 4 }
-    guard let resultType = type(of: signature.result) else { return nil }
+    guard let resultType = type(of: signature.result) else { return decline(.invalid) }
     return withTemporaryAllocation(
       of: MetadataPointer.self, capacity: count
     ) { (types: inout OutputSpan<MetadataPointer>) -> BuiltValue? in
       for i in 0..<count {
-        guard let element = type(of: signature.parameters[i].type) else { return nil }
+        guard let element = type(of: signature.parameters[i].type) else { return decline(.invalid) }
         types.append(element)
       }
       var result: MetadataPointer? = nil
@@ -1807,7 +1835,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         of: LabelReference.self, capacity: count
       ) { (labels: inout OutputSpan<LabelReference>) -> BuiltValue? in
         for i in 0..<count {
-          guard let element = type(of: elements[i].type) else { return nil }
+          guard let element = type(of: elements[i].type) else { return decline(.invalid) }
           types.append(element)
           switch elements[i].label {
             case .some(let name):
@@ -1819,7 +1847,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
           }
         }
         var result: MetadataPointer? = nil
-        guard unsafe getTuple(types.span, labels.span, &result) == 0, let result else { return nil }
+        guard unsafe getTuple(types.span, labels.span, &result) == 0, let result else { return decline(.rejected) }
         return BuiltValue(result)
       }
     }
@@ -1942,12 +1970,23 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   }
 }
 
+/// What the lookup returns when the builder said no, with the reason if it gave one.  A type that is
+/// found by its name isn't looked up until it is used, so a kind of type that isn't made, with such
+/// a type in it, may be of a type that isn't there: the C++ runtime says which.
+private func status(_ reason: Failure, hasNamedTypes: Bool) -> Int {
+  if reason == .none || (reason == .unsupported && hasNamedTypes) { return unsupported }
+  return failureBase - Int(reason.rawValue)
+}
+
 /// Finds the metadata that `name`, which is `length` bytes, is the mangled name of, and puts it
 /// in `result`, if it can.  It has the Swift calling convention, and `MetadataLookup.cpp` declares it
 /// with `SWIFT_CC(swift)`.
 ///
 /// - Returns: 0 if it made the metadata, -1 if the C++ runtime has to do it because the name has
-///   something that the builder doesn't make yet, and -2 if it has to because the name can't be read.
+///   something that the builder doesn't make yet, -2 if it has to because the name can't be read,
+///   and, if the name isn't of a type that can be made, -2 minus the `Failure`: -3 for a kind of
+///   type that isn't made, -4 for a type or protocol that isn't found, -5 for a name that isn't of a
+///   type, and -6 for what the runtime didn't accept.
 @available(SwiftStdlib 6.4, *)
 @_silgen_name("_swift_generatedGetTypeByMangledName")
 @usableFromInline
@@ -1962,26 +2001,33 @@ internal func _swift_generatedGetTypeByMangledName(
   let bytes = unsafe UnsafeBufferPointer(
     start: UnsafeRawPointer(name).assumingMemoryBound(to: UInt8.self), count: length)
   // The builder keeps what it needs for the names of types in its own room, which is on the stack
+  return withUnsafeTemporaryAllocation(of: Failure.self, capacity: 1) { reason in
+  unsafe reason[0] = .none
   return withUnsafeTemporaryAllocation(of: Context.self, capacity: contextRoomCount) { contexts in
     withUnsafeTemporaryAllocation(of: UInt8.self, capacity: nameRoomBytes) { names in
       var builder = MetadataBuilder(
-        substitution: unsafe substitution, contextRoom: contexts, nameRoom: names)
+        substitution: unsafe substitution, failure: reason.baseAddress.unsafelyUnwrapped,
+        contextRoom: contexts, nameRoom: names)
       defer { builder.releaseSpill() }
       do throws(_Demangler.DemangleError) {
         let value = unsafe try _Demangler.demangleType(
           bytes.span, at: UInt(bitPattern: name), memory: _Demangler.LocalMemory(),
           builder: &builder)
         // A name that is a protocol means the type of the protocol
-        guard let metadata = builder.type(of: value) else { return unsupported }
+        guard let metadata = builder.type(of: value) else {
+          return status(unsafe reason[0], hasNamedTypes: builder.hasNamedTypes)
+        }
         unsafe result.pointee = UInt(bitPattern: metadata.rawValue)
         unsafe ownership?.pointee = builder.ownership
         return found
       } catch {
         switch error {
-          case .builderFailed, .unsupported: return unsupported
+          case .builderFailed, .unsupported:
+            return status(unsafe reason[0], hasNamedTypes: builder.hasNamedTypes)
           default: return unreadable
         }
       }
     }
+  }
   }
 }
