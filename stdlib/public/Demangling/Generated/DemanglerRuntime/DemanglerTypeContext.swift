@@ -55,7 +55,12 @@ extension _Demangler {
 
   @safe struct TypeContext<Builder: ValueBuilder, Memory: DemanglerMemory>: TypeMachineContext
   where Memory.Address == Builder.Address {
-    var builder: Builder
+    /// The builder, which is where the caller has it: the context works on that, not on a copy
+    let builderPointer: UnsafeMutablePointer<Builder>
+    var builder: Builder {
+      unsafeAddress { unsafe UnsafePointer(builderPointer) }
+      nonmutating unsafeMutableAddress { unsafe builderPointer }
+    }
     let memory: Memory
     let nameBaseBits: UInt64
     let hasNameBase: Bool
@@ -74,17 +79,17 @@ extension _Demangler {
     var rawScratchCount = 0
 
     /// A context that keeps what it has in the memory that it is given, which has to be there for as
-    /// long as the context is
+    /// long as the context is, and works on the builder that `builder` points to, which has to be too
     @unsafe
     init(
-      builder: Builder,
+      builder: UnsafeMutablePointer<Builder>,
       memory: Memory,
       nameBase: Memory.Address?,
       values: UnsafeMutableBufferPointer<Builder.Value>,
       valueScratch: UnsafeMutableBufferPointer<Builder.Value>,
       rawScratch: UnsafeMutableBufferPointer<UInt64>
     ) {
-      self.builder = builder
+      unsafe self.builderPointer = builder
       self.memory = memory
       self.hasNameBase = nameBase != nil
       self.nameBaseBits = nameBase.map { memory.bits(of: $0) } ?? 0

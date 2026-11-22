@@ -56,16 +56,19 @@ extension _Demangler {
       return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (values) throws(DemangleError) in
         try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (valueScratch) throws(DemangleError) in
           try withUnsafeMutablePointer(to: &rawStorage) { (rawPointer) throws(DemangleError) in
-            unsafe try attempt(
-              name, base: base, memory: memory, builder: &builder,
-              values: values, valueScratch: valueScratch,
-              rawScratch: UnsafeMutableBufferPointer(
-                start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 512),
-              stack: stackStorage.mutableSpan, table: tableStorage.mutableSpan,
-              items: itemsStorage.mutableSpan, scratch: scratchStorage.mutableSpan,
-              nodes: nodeStorage.mutableSpan, kids: kidStorage.mutableSpan,
-              chunks: chunkStorage.mutableSpan, words: wordStorage.mutableSpan,
-              bytes: byteStorage.mutableSpan)
+            // The builder is worked on where it is, so that it isn't copied in and out
+            try withUnsafeMutablePointer(to: &builder) { (builderPointer) throws(DemangleError) in
+              unsafe try attempt(
+                name, base: base, memory: memory, builder: builderPointer,
+                values: values, valueScratch: valueScratch,
+                rawScratch: UnsafeMutableBufferPointer(
+                  start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 512),
+                stack: stackStorage.mutableSpan, table: tableStorage.mutableSpan,
+                items: itemsStorage.mutableSpan, scratch: scratchStorage.mutableSpan,
+                nodes: nodeStorage.mutableSpan, kids: kidStorage.mutableSpan,
+                chunks: chunkStorage.mutableSpan, words: wordStorage.mutableSpan,
+                bytes: byteStorage.mutableSpan)
+            }
           }
         }
       }
@@ -134,7 +137,7 @@ private func attempt<Builder: _Demangler.TypeBuilder, Memory: _Demangler.Demangl
   _ name: Span<UInt8>,
   base: Memory.Address?,
   memory: Memory,
-  builder: inout Builder,
+  builder: UnsafeMutablePointer<Builder>,
   values: UnsafeMutableBufferPointer<Builder.Value>,
   valueScratch: UnsafeMutableBufferPointer<Builder.Value>,
   rawScratch: UnsafeMutableBufferPointer<UInt64>,
@@ -155,7 +158,6 @@ private func attempt<Builder: _Demangler.TypeBuilder, Memory: _Demangler.Demangl
     context: _Demangler.TypeContext(
       builder: builder, memory: memory, nameBase: base,
       values: values, valueScratch: valueScratch, rawScratch: rawScratch))
-  defer { builder = machine.context.builder }
   let result = try machine.run()
   return try machine.valueOf(result)
 }
@@ -193,20 +195,23 @@ private func demangleTypeWithMoreRoom<Builder: _Demangler.TypeBuilder, Memory: _
   unsafe nodes[0] = _Demangler.Node.empty
   let entryBase = unsafe entries.baseAddress.unsafelyUnwrapped
   let valueBase = unsafe values.baseAddress.unsafelyUnwrapped
-  return unsafe try attempt(
-    name, base: base, memory: memory, builder: &builder,
-    values: UnsafeMutableBufferPointer(start: valueBase, count: nodeCount),
-    valueScratch: UnsafeMutableBufferPointer(start: valueBase + nodeCount, count: stackCount),
-    rawScratch: raw,
-    stack: UnsafeMutableBufferPointer(start: entryBase, count: stackCount).mutableSpan,
-    table: UnsafeMutableBufferPointer(start: entryBase + stackCount, count: entryCount).mutableSpan,
-    items: UnsafeMutableBufferPointer(start: entryBase + stackCount + entryCount, count: entryCount).mutableSpan,
-    scratch: UnsafeMutableBufferPointer(start: entryBase + stackCount + 2 * entryCount, count: stackCount).mutableSpan,
-    nodes: nodes.mutableSpan,
-    kids: kids.mutableSpan,
-    chunks: chunks.mutableSpan,
-    words: words.mutableSpan,
-    bytes: bytes.mutableSpan)
+  // The builder is worked on where it is, so that it isn't copied in and out
+  return try withUnsafeMutablePointer(to: &builder) { (builderPointer) throws(_Demangler.DemangleError) in
+    unsafe try attempt(
+      name, base: base, memory: memory, builder: builderPointer,
+      values: UnsafeMutableBufferPointer(start: valueBase, count: nodeCount),
+      valueScratch: UnsafeMutableBufferPointer(start: valueBase + nodeCount, count: stackCount),
+      rawScratch: raw,
+      stack: UnsafeMutableBufferPointer(start: entryBase, count: stackCount).mutableSpan,
+      table: UnsafeMutableBufferPointer(start: entryBase + stackCount, count: entryCount).mutableSpan,
+      items: UnsafeMutableBufferPointer(start: entryBase + stackCount + entryCount, count: entryCount).mutableSpan,
+      scratch: UnsafeMutableBufferPointer(start: entryBase + stackCount + 2 * entryCount, count: stackCount).mutableSpan,
+      nodes: nodes.mutableSpan,
+      kids: kids.mutableSpan,
+      chunks: chunks.mutableSpan,
+      words: words.mutableSpan,
+      bytes: bytes.mutableSpan)
+  }
 }
 @available(SwiftStdlib 6.4, *)
 extension _Demangler {
