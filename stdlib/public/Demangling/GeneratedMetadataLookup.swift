@@ -231,10 +231,8 @@ private func getBoundGeneric(
   _ result: inout MetadataPointer?
 ) -> Int
 
-@_silgen_name("_swift_rt_getTypeDescriptor")
-private func getTypeDescriptor(
-  _ metadata: MetadataPointer, _ result: inout DescriptorPointer?
-) -> Int
+@_silgen_name("_swift_rt_getStandardDescriptor")
+private func getStandardDescriptor(_ letter: UInt8, _ result: inout UInt) -> Int
 
 @_silgen_name("_swift_rt_getDependentMember")
 private func getDependentMember(
@@ -1528,14 +1526,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return bound(descriptor: base, arguments: arguments.arguments)
   }
 
-  /// The descriptor of a generic type of the standard library, which the metadata of one of
-  /// its instances has
-  private func descriptor(of instance: Any.Type) -> BuiltValue? {
-    var result: DescriptorPointer? = nil
-    guard unsafe getTypeDescriptor(MetadataPointer(of: instance), &result) == 0, let result else {
-      return nil
-    }
-    return .descriptor(result)
+  /// The descriptor of a generic type of the standard library, which the letter of its mangling says
+  private func standardType(_ letter: Unicode.Scalar) -> BuiltValue? {
+    var result: UInt = 0
+    guard unsafe getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
+      let pointer = unsafe UnsafeRawPointer(bitPattern: result)
+    else { return nil }
+    return .descriptor(unsafe DescriptorPointer(pointer))
   }
 
   mutating func protocolFromDescriptor(address: UInt, indirect: Bool) -> BuiltValue? {
@@ -1872,47 +1869,46 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
         return BuiltValue(MetadataPointer(of: UnsafeRawBufferPointer.self))
       case .unsafeMutableRawBufferPointer:
         return BuiltValue(MetadataPointer(of: UnsafeMutableRawBufferPointer.self))
-      case .optional: return descriptor(of: Int?.self)
-      case .array: return descriptor(of: [Int].self)
-      case .dictionary: return descriptor(of: [Int: Int].self)
-      case .set: return descriptor(of: Set<Int>.self)
-      case .range: return descriptor(of: Range<Int>.self)
-      case .closedRange: return descriptor(of: ClosedRange<Int>.self)
-      case .unsafePointer: return descriptor(of: UnsafePointer<Int>.self)
-      case .unsafeMutablePointer: return descriptor(of: UnsafeMutablePointer<Int>.self)
-      case .unsafeBufferPointer: return descriptor(of: UnsafeBufferPointer<Int>.self)
-      case .unsafeMutableBufferPointer: return descriptor(of: UnsafeMutableBufferPointer<Int>.self)
-      case .defaultIndices: return descriptor(of: DefaultIndices<[Int]>.self)
+      case .optional: return standardType("q")
+      case .array: return standardType("a")
+      case .dictionary: return standardType("D")
+      case .set: return standardType("h")
+      case .range: return standardType("n")
+      case .closedRange: return standardType("N")
+      case .unsafePointer: return standardType("P")
+      case .unsafeMutablePointer: return standardType("p")
+      case .unsafeBufferPointer: return standardType("R")
+      case .unsafeMutableBufferPointer: return standardType("r")
+      case .defaultIndices: return standardType("I")
       case .second(let kind): return concurrency(kind)
       #if _runtime(_ObjC)
-      case .autoreleasingUnsafeMutablePointer:
-        return descriptor(of: AutoreleasingUnsafeMutablePointer<Int>.self)
+      case .autoreleasingUnsafeMutablePointer: return standardType("A")
       #else
       case .autoreleasingUnsafeMutablePointer: return nil
       #endif
-      case .binaryFloatingPoint: return standardProtocol((any BinaryFloatingPoint).self)
-      case .encodable: return standardProtocol((any Encodable).self)
-      case .decodable: return standardProtocol((any Decodable).self)
-      case .floatingPoint: return standardProtocol((any FloatingPoint).self)
-      case .randomNumberGenerator: return standardProtocol((any RandomNumberGenerator).self)
-      case .hashable: return standardProtocol((any Hashable).self)
-      case .numeric: return standardProtocol((any Numeric).self)
-      case .bidirectionalCollection: return standardProtocol((any BidirectionalCollection).self)
-      case .randomAccessCollection: return standardProtocol((any RandomAccessCollection).self)
-      case .comparable: return standardProtocol((any Comparable).self)
-      case .collection: return standardProtocol((any Collection).self)
-      case .mutableCollection: return standardProtocol((any MutableCollection).self)
-      case .rangeReplaceableCollection: return standardProtocol((any RangeReplaceableCollection).self)
-      case .equatable: return standardProtocol((any Equatable).self)
-      case .sequence: return standardProtocol((any Sequence).self)
-      case .iteratorProtocol: return standardProtocol((any IteratorProtocol).self)
-      case .unsignedInteger: return standardProtocol((any UnsignedInteger).self)
-      case .rangeExpression: return standardProtocol((any RangeExpression).self)
-      case .strideable: return standardProtocol((any Strideable).self)
-      case .rawRepresentable: return standardProtocol((any RawRepresentable).self)
-      case .stringProtocol: return standardProtocol((any StringProtocol).self)
-      case .signedInteger: return standardProtocol((any SignedInteger).self)
-      case .binaryInteger: return standardProtocol((any BinaryInteger).self)
+      case .binaryFloatingPoint: return standardProtocol("B")
+      case .encodable: return standardProtocol("E")
+      case .decodable: return standardProtocol("e")
+      case .floatingPoint: return standardProtocol("F")
+      case .randomNumberGenerator: return standardProtocol("G")
+      case .hashable: return standardProtocol("H")
+      case .numeric: return standardProtocol("j")
+      case .bidirectionalCollection: return standardProtocol("K")
+      case .randomAccessCollection: return standardProtocol("k")
+      case .comparable: return standardProtocol("L")
+      case .collection: return standardProtocol("l")
+      case .mutableCollection: return standardProtocol("M")
+      case .rangeReplaceableCollection: return standardProtocol("m")
+      case .equatable: return standardProtocol("Q")
+      case .sequence: return standardProtocol("T")
+      case .iteratorProtocol: return standardProtocol("t")
+      case .unsignedInteger: return standardProtocol("U")
+      case .rangeExpression: return standardProtocol("X")
+      case .strideable: return standardProtocol("x")
+      case .rawRepresentable: return standardProtocol("Y")
+      case .stringProtocol: return standardProtocol("y")
+      case .signedInteger: return standardProtocol("Z")
+      case .binaryInteger: return standardProtocol("z")
     }
   }
 
@@ -1949,24 +1945,13 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     return isProtocol ? protocolReference(reference) : nominal(reference)
   }
 
-  /// The protocol of an existential type of one protocol, such as `any Hashable`, which is what the
-  /// metadata of it has after its flags: the layout of existential metadata is part of the ABI
-  private func standardProtocol(_ existential: Any.Type) -> BuiltValue? {
-    let metadata = unsafe unsafeBitCast(existential, to: UnsafeRawPointer.self)
-    // The kind of an existential type, then its flags and the number of its protocols, which
-    // are followed by a superclass, if the flags say, and the protocols
-    let existentialKind: UInt = 0x303
-    let hasSuperclass: UInt32 = 0x4000_0000
-    guard unsafe metadata.load(as: UInt.self) == existentialKind,
-      unsafe metadata.load(fromByteOffset: 8, as: UInt32.self) & hasSuperclass == 0,
-      unsafe metadata.load(fromByteOffset: 12, as: UInt32.self) == 1
+  /// A protocol of the standard library, which the letter of its mangling says
+  private func standardProtocol(_ letter: Unicode.Scalar) -> BuiltValue? {
+    var result: UInt = 0
+    guard unsafe getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
+      let pointer = unsafe UnsafeRawPointer(bitPattern: result)
     else { return nil }
-    let reference = unsafe metadata.load(fromByteOffset: 16, as: UInt.self)
-    // The low bit says that it is an Objective-C protocol, which these are not
-    guard reference != 0, reference & 1 == 0,
-      let descriptor = unsafe UnsafeRawPointer(bitPattern: reference)
-    else { return nil }
-    return BuiltValue(unsafe ProtocolPointer(descriptor))
+    return BuiltValue(unsafe ProtocolPointer(pointer))
   }
 }
 

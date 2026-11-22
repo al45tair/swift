@@ -2794,9 +2794,12 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   return 0;
 }
 
-/// Whether this thread is in the generated lookup, so that what the Swift code
-/// asks for by name is looked up by the C++ lookup.
-static thread_local bool generatedLookupIsRunning = false;
+/// How many generated lookups this thread is in, because a lookup asks for another, which is
+/// what the runtime does to check the requirements of a type, and what the Swift code can do for
+/// the metadata of a type that it uses.  Past a depth that is far more than a name needs, the
+/// C++ lookup does it, so that a lookup that asks for itself can't use the whole stack.
+static thread_local unsigned generatedLookupDepth = 0;
+static constexpr unsigned maximumGeneratedLookupDepth = 16;
 
 /// A generic argument, which is metadata or an integer, and which is the
 /// substitution of a generic parameter if it is a parameter, as that is either.
@@ -2806,14 +2809,25 @@ struct GeneratedLookupArgument {
 };
 
 /// The descriptor that the metadata of a generic struct or enum has.
+/// The descriptor of a type or protocol of the standard library, which the letter of its
+/// mangling (`a` for `Array`) says, as the symbol that has it: this doesn't need the metadata
+/// of a type, which the lookup would be asked for if it were made by Swift code.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_rt_getTypeDescriptor(const Metadata *metadata,
-                                     uintptr_t *result) {
-  auto *value = dyn_cast<ValueMetadata>(metadata);
-  if (!value || !value->getDescription()->isGeneric())
+intptr_t _swift_rt_getStandardDescriptor(uint8_t letter, uintptr_t *result) {
+  switch (letter) {
+#define STANDARD_TYPE(KIND, MANGLING, TYPENAME)                                \
+  case #MANGLING[0]:                                                           \
+    *result = reinterpret_cast<uintptr_t>(                                     \
+        &DESCRIPTOR_MANGLING(MANGLING, DESCRIPTOR_MANGLING_SUFFIX(KIND)));     \
+    return 0;
+#define STANDARD_TYPE_CONCURRENCY(KIND, MANGLING, TYPENAME)
+#if !SWIFT_OBJC_INTEROP
+# define OBJC_INTEROP_STANDARD_TYPE(KIND, MANGLING, TYPENAME)
+#endif
+#include "swift/Demangling/StandardTypesMangling.def"
+  default:
     return -1;
-  *result = reinterpret_cast<uintptr_t>(value->getDescription());
-  return 0;
+  }
 }
 
 /// The error that the last runtime function that the generated lookup called gave, which the lookup
@@ -2850,13 +2864,8 @@ static intptr_t makeGeneratedBoundGeneric(
     built.push_back(DecodedMetadataBuilder::BuiltType(
         reinterpret_cast<const void *>(arguments[i].word)));
   }
-  // Checking the requirements looks up types by name, which the generated
-  // lookup can do, as that isn't the Swift code asking for itself
-  bool wasRunning = generatedLookupIsRunning;
-  generatedLookupIsRunning = false;
   auto type = builder.createBoundGenericType(
       decl, built, DecodedMetadataBuilder::BuiltType(parent));
-  generatedLookupIsRunning = wasRunning;
   if (noteGeneratedError(type) || !type.getType() || !type.getType().isMetadata())
     return -1;
   *result = reinterpret_cast<uintptr_t>(type.getType().getMetadata());
@@ -3712,6 +3721,8 @@ static std::atomic<uint64_t> generatedLookupSkipped{0};
 // How many times what the generated lookup keeps outgrew the room that it has
 // on the stack, so that it was kept on the heap
 static std::atomic<uint64_t> generatedLookupSpilled{0};
+// How many lookups were made while another was running
+static std::atomic<uint64_t> generatedLookupNested{0};
 
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 void _swift_rt_noteSpill() { generatedLookupSpilled++; }
@@ -3719,10 +3730,11 @@ void _swift_rt_noteSpill() { generatedLookupSpilled++; }
 static void reportGeneratedLookup() {
   fprintf(stderr,
           "generated metadata lookup: %llu found, %llu left to the C++ lookup, "
-          "%llu spilled to the heap\n",
+          "%llu spilled to the heap, %llu made inside another lookup\n",
           (unsigned long long)generatedLookupFound.load(),
           (unsigned long long)generatedLookupSkipped.load(),
-          (unsigned long long)generatedLookupSpilled.load());
+          (unsigned long long)generatedLookupSpilled.load(),
+          (unsigned long long)generatedLookupNested.load());
 }
 
 /// Adds a line for a name that the generated lookup left to the C++ one to the
@@ -3820,30 +3832,22 @@ static bool tryGeneratedMetadataLookup(
   // Try the generated demangler first, which makes the metadata from what it
   // reads, and says if it can't, which is for most of what there is.
   //
-  // The Swift code asks for the metadata of some types, such as the existential type of a
-  // protocol, which are found by their mangled names, and so by this function.  Those are
-  // looked up by the C++ lookup, so that this doesn't ask itself.
-  // A name that is a reference to an accessor function is not demangled, but
-  // called, with the arguments of the lookup, which the C++ lookup does
-  size_t firstOperator = 0;
-  while (firstOperator < typeName.size() && typeName[firstOperator] == '\xff')
-    ++firstOperator;
-  auto mode = generatedLookupIsRunning ||
-                      (firstOperator < typeName.size() &&
-                       typeName[firstOperator] == '\x09')
+  auto mode = generatedLookupDepth >= maximumGeneratedLookupDepth
                   ? 0
                   : runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
   if (mode) {
     uintptr_t generated = 0;
     uint8_t generatedOwnership = 0;
-    generatedLookupIsRunning = true;
+    if (mode >= 3 && generatedLookupDepth)
+      ++generatedLookupNested;
+    ++generatedLookupDepth;
     intptr_t status = _swift_generatedGetTypeByMangledName(
         typeName.data(), typeName.size(), &substGenericParam, &generated,
         &generatedOwnership);
     bool found = status == 0;
     // A name that the generated lookup says can't be made, and why
     bool failed = status <= -3;
-    generatedLookupIsRunning = false;
+    --generatedLookupDepth;
     TypeLookupError *pending = generatedLookupError;
     generatedLookupError = nullptr;
     if (mode >= 3) {
