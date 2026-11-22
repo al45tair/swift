@@ -3781,6 +3781,17 @@ static void countGeneratedLookup(bool found) {
 #endif
 
 #if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+/// The node of the name of a class in the mangling of Swift 3, as the Objective-C runtime has them,
+/// or null if there is something after it, which makes the name not one of a class.
+static NodePointer demangleLegacyClassName(Demangler &demangler, StringRef name) {
+  NodePointer node = demangler.demangleSymbol(name, nullptr);
+  if (!node)
+    return nullptr;
+  if (node->hasChildren() && node->getLastChild()->getKind() == Node::Kind::Suffix)
+    return nullptr;
+  return node;
+}
+
 /// Looks the name up with the C++ lookup, as the tests of the generated lookup compare it with that.
 static TypeLookupErrorOr<TypeInfo> lookUpGeneratedLookupWithCxx(
     MetadataRequest request, StringRef typeName,
@@ -3788,7 +3799,10 @@ static TypeLookupErrorOr<TypeInfo> lookUpGeneratedLookupWithCxx(
     const SubstGenericParameterFn &substGenericParam,
     const SubstDependentWitnessTableFn &substWitnessTable) {
   DemanglerForRuntimeTypeResolution<StackAllocatedDemangler<2048>> demangler;
-  NodePointer node = demangler.demangleTypeRef(typeName);
+  // The name of a class in the mangling of Swift 3 is a symbol, which has to have all of its text
+  NodePointer node = typeName.starts_with("_Tt")
+                         ? demangleLegacyClassName(demangler, typeName)
+                         : demangler.demangleTypeRef(typeName);
   if (!node)
     return TypeInfo();
   return swift_getTypeByMangledNode(request, demangler, node, origArgumentVector,
@@ -4276,6 +4290,9 @@ swift_stdlib_getTypeByMangledNameUntrusted(const char *typeNameStart,
     if (c >= '\x01' && c <= '\x1F')
       return nullptr;
   }
+  // A name in the mangling of Swift 3 is for `getObjCClassByMangledName` to read
+  if (typeName.starts_with("_Tt"))
+    return nullptr;
 
   return swift_getTypeByMangledName(MetadataState::Complete, typeName, nullptr,
                                     {}, {}).getType().getMetadata();
@@ -4772,24 +4789,34 @@ getObjCClassByMangledName(const char * _Nonnull typeName,
   StringRef typeStr(typeName);
   const Metadata *metadata = nullptr;
   if (typeStr.starts_with("_Tt")) {
-    Demangler demangler;
-    auto node = demangler.demangleSymbol(typeName);
-    if (!node)
-      return NO;
+    // The generated lookup reads these names, which can be of anything that the program
+    // is given as a name of a class
+    bool done = false;
+#if SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP
+    {
+      TypeLookupErrorOr<TypeInfo> found = TypeInfo();
+      done = tryGeneratedMetadataLookup(
+          MetadataState::Complete, typeStr, nullptr,
+          [](unsigned, unsigned) { return nullptr; },
+          [](const Metadata *, unsigned) { return nullptr; }, found);
+      if (done)
+        metadata = found.getType().getMetadata();
+    }
+#endif
+    if (!done) {
+      Demangler demangler;
+      auto node = demangleLegacyClassName(demangler, typeStr);
+      if (!node)
+        return NO;
 
-    // If we successfully demangled but there is a suffix, then we did NOT use
-    // the entire name, and this is NOT a match. Reject it.
-    if (node->hasChildren() &&
-        node->getLastChild()->getKind() == Node::Kind::Suffix)
-      return NO;
-
-    metadata = swift_getTypeByMangledNode(
-      MetadataState::Complete, demangler, node,
-      nullptr,
-      /* no substitutions */
-      [&](unsigned depth, unsigned index) { return nullptr; },
-      [&](const Metadata *type, unsigned index) { return nullptr; }
-    ).getType().getMetadata();
+      metadata = swift_getTypeByMangledNode(
+        MetadataState::Complete, demangler, node,
+        nullptr,
+        /* no substitutions */
+        [&](unsigned depth, unsigned index) { return nullptr; },
+        [&](const Metadata *type, unsigned index) { return nullptr; }
+      ).getType().getMetadata();
+    }
   } else {
     if (validateObjCMangledName(typeName))
       metadata = swift_stdlib_getTypeByMangledNameUntrusted(typeStr.data(),

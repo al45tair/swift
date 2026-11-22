@@ -6,6 +6,8 @@
 extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Context.Builder: _Demangler.TypeBuilder {
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
+    // The name that the Objective-C runtime has of a class, in the mangling of Swift 3 and before
+    if matches("_Tt") { return try readLegacyName() }
     while position < input.count {
       // A NUL where an operator is expected ends the name, as it does for the C++ demangler, so that
       // a name that has a NUL after it, with a length that is too long, still works

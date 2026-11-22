@@ -1529,7 +1529,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// The descriptor of a generic type of the standard library, which the letter of its mangling says
   private func standardType(_ letter: Unicode.Scalar) -> BuiltValue? {
     var result: UInt = 0
-    guard unsafe getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
+    guard getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
       let pointer = unsafe UnsafeRawPointer(bitPattern: result)
     else { return nil }
     return .descriptor(unsafe DescriptorPointer(pointer))
@@ -1948,7 +1948,7 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
   /// A protocol of the standard library, which the letter of its mangling says
   private func standardProtocol(_ letter: Unicode.Scalar) -> BuiltValue? {
     var result: UInt = 0
-    guard unsafe getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
+    guard getStandardDescriptor(UInt8(ascii: letter), &result) == 0,
       let pointer = unsafe UnsafeRawPointer(bitPattern: result)
     else { return nil }
     return BuiltValue(unsafe ProtocolPointer(pointer))
