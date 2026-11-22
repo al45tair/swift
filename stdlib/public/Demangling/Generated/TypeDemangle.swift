@@ -40,16 +40,16 @@ extension _Demangler {
     memory: Memory,
     builder: inout Builder
   ) throws(DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
-    var rawStorage = InlineArray<512, UInt64>(uninitialized: ())
-    var stackStorage = InlineArray<128, Entry>(uninitialized: ())
-    var tableStorage = InlineArray<128, Entry>(uninitialized: ())
-    var itemsStorage = InlineArray<128, Entry>(uninitialized: ())
-    var scratchStorage = InlineArray<64, Entry>(uninitialized: ())
-    var nodeStorage = InlineArray<512, Node>(uninitialized: ())
-    var kidStorage = InlineArray<1024, Int32>(uninitialized: ())
-    var chunkStorage = InlineArray<384, Int32>(uninitialized: ())
+    var rawStorage = InlineArray<128, UInt64>(uninitialized: ())
+    var stackStorage = InlineArray<32, Entry>(uninitialized: ())
+    var tableStorage = InlineArray<32, Entry>(uninitialized: ())
+    var itemsStorage = InlineArray<32, Entry>(uninitialized: ())
+    var scratchStorage = InlineArray<32, Entry>(uninitialized: ())
+    var nodeStorage = InlineArray<128, Node>(uninitialized: ())
+    var kidStorage = InlineArray<256, Int32>(uninitialized: ())
+    var chunkStorage = InlineArray<96, Int32>(uninitialized: ())
     var wordStorage = InlineArray<52, Int32>(uninitialized: ())
-    var byteStorage = InlineArray<512, UInt8>(uninitialized: ())
+    var byteStorage = InlineArray<256, UInt8>(uninitialized: ())
     do {
       // The values are made in place, as `InlineArray` would copy them out of a buffer.  Each room is at
       // most 1,024 bytes, which is the most that `withUnsafeTemporaryAllocation` keeps on the stack: a
@@ -64,7 +64,7 @@ extension _Demangler {
                 name, base: base, memory: memory, builder: builderPointer,
                 values: values, valueScratch: valueScratch,
                 rawScratch: UnsafeMutableBufferPointer(
-                  start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 512),
+                  start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 128),
                 stack: stackStorage.mutableSpan, table: tableStorage.mutableSpan,
                 items: itemsStorage.mutableSpan, scratch: scratchStorage.mutableSpan,
                 nodes: nodeStorage.mutableSpan, kids: kidStorage.mutableSpan,
