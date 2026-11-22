@@ -18,6 +18,19 @@ them again with `Scripts/regenerate-for-swift.sh <swift-checkout>` in demangle-g
 | `utils/build-script`, `stdlib/` | `SWIFT_STDLIB_USE_GENERATED_DEMANGLER` | `SWIFT_STDLIB_GENERATED_DEMANGLER_FALLBACK` (on) |
 | `Runtimes/Core` | `SwiftCore_ENABLE_GENERATED_DEMANGLER` | `SwiftCore_ENABLE_GENERATED_DEMANGLER_FALLBACK` (on) |
 
+The generated metadata lookup (`GeneratedMetadataLookup.swift`) has the same pair of options, which need the demangler
+above:
+
+| Build | Option | Fall back to the C++ lookup |
+| --- | --- | --- |
+| `utils/build-script`, `stdlib/` | `SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP` | `SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK` (on) |
+| `Runtimes/Core` | `SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP` | `SwiftCore_ENABLE_GENERATED_METADATA_LOOKUP_FALLBACK` (on) |
+
+With the fallback off, a name that the generated lookup can't make metadata of is not found, and is written to the file that
+`SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG` names, if it names one. The C++ lookup is still used for the names that don't go
+to the generated one: names that are references to accessor functions, the `Module.Class` convenience syntax, lookups that
+the generated lookup makes while it runs, and `SWIFT_DEBUG_GENERATED_METADATA_LOOKUP=0`.
+
 The options are off by default. They need the dynamic standard library, and in `stdlib/`, no
 bootstrapping of the compiler.
 

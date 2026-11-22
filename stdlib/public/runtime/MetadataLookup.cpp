@@ -3917,6 +3917,15 @@ static bool tryGeneratedMetadataLookup(
       out = info;
       return true;
     }
+#ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
+    // There is no C++ lookup to leave the name to: it isn't found, and is logged
+    // if the log is on, which mode 3 has done
+    if (mode < 3)
+      logSkippedGeneratedLookup(typeName, status == -2 ? 1 : 0);
+    out = TypeLookupError(
+        "The generated lookup can't make the metadata of this type");
+    return true;
+#endif
   }
   return false;
 }
