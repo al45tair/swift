@@ -27,6 +27,7 @@
 #include "swift/Runtime/Concurrent.h"
 #include "swift/Runtime/Debug.h"
 #include "swift/Runtime/EnvironmentVariables.h"
+#include "swift/Threading/Thread.h"
 #include "swift/Runtime/HeapObject.h"
 #include "swift/Runtime/LibPrespecialized.h"
 #include "swift/Runtime/Metadata.h"
@@ -1553,8 +1554,11 @@ _gatherGenericParameters(const ContextDescriptor *context,
       str += "_gatherGenericParameters: context: ";
 
       if (auto contextInfo = SymbolInfo::lookup(context)) {
-        str += contextInfo->getSymbolName();
-        str += " ";
+        // A context in an image without symbols has no name
+        if (auto symbolName = contextInfo->getSymbolName()) {
+          str += symbolName;
+          str += " ";
+        }
       }
 
       char *contextStr;
@@ -2799,7 +2803,30 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
 /// the metadata of a type that it uses.  Past a depth that is far more than a name needs, the
 /// C++ lookup does it, so that a lookup that asks for itself can't use the whole stack.
 static thread_local unsigned generatedLookupDepth = 0;
-static constexpr unsigned maximumGeneratedLookupDepth = 16;
+static constexpr unsigned maximumGeneratedLookupDepth = 1024;
+
+/// The stack that has to be left for the code that a lookup calls, which can be a lookup that
+/// asks for another: metadata is completed by code that is in the binary that has the type.
+static constexpr uintptr_t generatedLookupStackReserve = 128 * 1024;
+
+/// Whether this lookup has to be left to the C++ one, or fail, because it is nested too deeply or
+/// there isn't much stack left.  A lookup nests as deeply as the types that the runtime makes
+/// the metadata of need, which can be over a hundred levels, so what is left of the stack says
+/// it, and not a number of levels.
+static bool generatedLookupTooDeep() {
+  if (generatedLookupDepth >= maximumGeneratedLookupDepth)
+    return true;
+  // The lowest address of the stack of this thread, 1 if it isn't known, and 0 before it is asked
+  static thread_local uintptr_t stackLow = 0;
+  if (stackLow == 0) {
+    auto bounds = Thread::stackBounds();
+    stackLow = bounds ? reinterpret_cast<uintptr_t>(bounds->low) : 1;
+  }
+  if (stackLow == 1)
+    return generatedLookupDepth >= 16;
+  auto here = reinterpret_cast<uintptr_t>(__builtin_frame_address(0));
+  return here < stackLow + generatedLookupStackReserve;
+}
 
 /// A generic argument, which is metadata or an integer, and which is the
 /// substitution of a generic parameter if it is a parameter, as that is either.
@@ -3846,7 +3873,7 @@ static bool tryGeneratedMetadataLookup(
   // Try the generated demangler first, which makes the metadata from what it
   // reads, and says if it can't, which is for most of what there is.
   //
-  if (generatedLookupDepth >= maximumGeneratedLookupDepth) {
+  if (generatedLookupTooDeep()) {
 #ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
     // There is no C++ lookup to leave it to
     out = TypeLookupError("Lookups of types by name are nested too deeply");
@@ -4371,7 +4398,7 @@ static intptr_t generatedPackOrValue(StringRef typeName,
                                      bool isValue, uintptr_t &bits,
                                      TypeLookupError *&pending, unsigned &mode) {
   mode = runtime::environment::SWIFT_DEBUG_GENERATED_METADATA_LOOKUP();
-  if (generatedLookupDepth >= maximumGeneratedLookupDepth) {
+  if (generatedLookupTooDeep()) {
 #ifndef SWIFT_STDLIB_GENERATED_METADATA_LOOKUP_FALLBACK
     return -1;
 #else
