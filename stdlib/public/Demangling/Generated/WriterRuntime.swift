@@ -214,10 +214,10 @@ extension _Demangler {
   struct TypeWriter {
     var nodes: [WriterNode]
     let table: WriterTable
-    private(set) var out: [UInt8] = []
+    internal(set) var out: [UInt8] = []
     /// Whether something was met that can't be written yet
-    private(set) var failed = false
-    private(set) var problem = ""
+    internal(set) var failed = false
+    internal(set) var problem = ""
 
     /// What was written that a later write can be a substitution of, in the order that they were
     var substitutions: [Substituted] = []
@@ -247,7 +247,7 @@ extension _Demangler {
     }
 
     /// Records that writing failed, and keeps the message of the first failure.
-    private mutating func fail(_ message: String) {
+    mutating func fail(_ message: String) {
       if !failed { problem = message }
       failed = true
     }
@@ -330,7 +330,7 @@ extension _Demangler {
     }
 
     /// A value that a later write can be a substitution of
-    private mutating func substituted(_ value: WriterValue, isIdentifier: Bool = false) -> Substituted {
+    mutating func substituted(_ value: WriterValue, isIdentifier: Bool = false) -> Substituted {
       return Substituted(hash: hash(value), value: value, isIdentifier: isIdentifier)
     }
 
@@ -419,8 +419,26 @@ extension _Demangler {
       }
     }
 
+    /// Whether a rule can read a value, for as far as what the value is can say.
+    func canReadRule(_ value: WriterValue, _ rule: WriterRule) -> Bool {
+      return canRead(value, as: .rule(rule))
+    }
+
+    /// The arguments that a node has for a pattern that is a call of a method with `patternCount` arguments,
+    /// or nil if the node isn't a call of the method: a type of the standard library is a call of `knownType`,
+    /// and a generic parameter with one argument that has a depth and an index is two to a pattern of two.
+    func callArguments(_ index: Int, _ method: WriterMethod, _ patternCount: Int) -> [WriterValue]? {
+      var given = nodes[index].arguments
+      if nodes[index].method != method {
+        guard method == .knownType, let arguments = standardArguments(index) else { return nil }
+        given = arguments
+      }
+      if patternCount == 2, given.count == 1, case .data(.genericParamIndex, let parts) = given[0] { given = parts }
+      return given
+    }
+
     /// Whether a rule can read a value, for as far as what the value is can say
-    private func canRead(_ value: WriterValue, as source: WriterSource) -> Bool {
+    func canRead(_ value: WriterValue, as source: WriterSource) -> Bool {
       switch source {
         case .token(let token):
           return tokenCanWrite(token, value)
@@ -430,9 +448,7 @@ extension _Demangler {
             if case .name = value { return true }
             return false
           }
-          if case .value(let index) = value, case let methods = table.producers[rule.rawValue], !methods.isEmpty {
-            return methods.contains(nodes[index].method)
-          }
+          if case .value(let index) = value, let can = canProduce(rule, nodes[index].method) { return can }
           if table.enumerations.contains(rule) || !isValue(value) {
             var method: WriterMethod? = nil
             if case .value(let index) = value { method = nodes[index].method }
@@ -455,7 +471,7 @@ extension _Demangler {
     }
 
     /// Whether a value is a node of the tree.
-    private func isValue(_ value: WriterValue) -> Bool {
+    func isValue(_ value: WriterValue) -> Bool {
       if case .value = value { return true }
       return false
     }
@@ -542,7 +558,7 @@ extension _Demangler {
 
     /// Writes a value as a rule or a token, by choosing the production that writes it.
     /// A value that stands for several items is written as one, or as a tuple.  Fails if nothing writes it.
-    private mutating func serialize(_ value: WriterValue, as source: WriterSource) {
+    mutating func serialize(_ value: WriterValue, as source: WriterSource) {
       if failed { return }
       switch source {
         case .token(let token):
@@ -578,6 +594,7 @@ extension _Demangler {
             }
             if let standard = standardForm(index) { value = standard }
           }
+          if fastWrite(value, rule) { return }
           guard let (production, bound) = choose(value, as: rule) else {
             fail("nothing writes \(key(value)) as \(rule)")
             return
@@ -623,7 +640,7 @@ extension _Demangler {
 
     /// What `knownType` is given for a type or a protocol of the standard library: the case of the
     /// known type, or of the second set
-    private func standardArguments(_ index: Int) -> [WriterValue]? {
+    func standardArguments(_ index: Int) -> [WriterValue]? {
       let node = nodes[index]
       let parent: Int
       let declaration: WriterValue
@@ -694,7 +711,7 @@ extension _Demangler {
     }
 
     /// What a rule writes if its production has no `~>`: the tokens that it is made of
-    private mutating func writeStructure(_ rule: WriterRule) {
+    mutating func writeStructure(_ rule: WriterRule) {
       for production in table.productions[rule.rawValue] {
         switch production.build {
           case .none: break
@@ -746,7 +763,7 @@ extension _Demangler {
     // MARK: Tokens
 
     /// Whether a token can write a value, by what kind of value it is.
-    private func tokenCanWrite(_ token: WriterToken, _ value: WriterValue) -> Bool {
+    func tokenCanWrite(_ token: WriterToken, _ value: WriterValue) -> Bool {
       switch token {
         case .natural, .naturalZero, .indexValue, .indexNumber, .index, .conformanceIndex, .inverseKind:
           if case .integer = value { return true }
@@ -855,7 +872,7 @@ extension _Demangler {
     }
 
     /// Writes a reference to an earlier substitution with this key, and returns true, or returns false if there isn't one.
-    private mutating func trySubstitution(_ key: Substituted) -> Bool {
+    mutating func trySubstitution(_ key: Substituted) -> Bool {
       var found: Int? = nil
       for (position, entry) in substitutions.enumerated()
       where entry.hash == key.hash && entry.isIdentifier == key.isIdentifier && same(entry.value, key.value) {
