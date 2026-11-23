@@ -41,6 +41,33 @@ private enum Operation: UInt {
   case composition = 9
   /// A type alias: how its name is written, and the name; the context is the value before it
   case typeAlias = 10
+  /// A function type: its flags, how many parameters, and the flags of each; the types of the
+  /// parameters are the values before it, and then the result, the type that it throws if it is
+  /// typed, and the global actor if it has one
+  case function = 11
+  /// A pack: how many elements, which are the values before it
+  case pack = 12
+  case integer = 13
+  case negativeInteger = 14
+  /// A builtin type: which, and how many bits if it is an integer or a float
+  case builtin = 15
+  /// A vector of the builtin type before it: how many
+  case builtinVector = 16
+  /// A generic parameter: its depth and its index
+  case genericParameter = 17
+  /// A type that is a member of the type before it: if it is in a protocol, which is the value
+  /// before it, and its name
+  case dependentMember = 18
+  /// A protocol composition with requirements that two types are the same: how many, which are
+  /// the values before it, in pairs, after the composition
+  case constrainedExistential = 19
+}
+
+/// What a builtin type is, for `Operation.builtin`
+private enum BuiltinOperand: UInt {
+  case integer = 0, float, rawPointer, nativeObject, bridgeObject, unsafeValueBuffer
+  case defaultActorStorage, nonDefaultDistributedActorStorage, executor, word, unknownObject
+  case intLiteral
 }
 
 @available(SwiftStdlib 6.4, *)
@@ -64,7 +91,8 @@ private struct Decoder {
     if pointer == 0 { return "" }
     let bytes = unsafe UnsafeBufferPointer(
       start: UnsafePointer<UInt8>(bitPattern: pointer), count: Int(length))
-    return unsafe String(decoding: bytes, as: UTF8.self)
+    // A name that isn't UTF-8 is one that the remangler doesn't write either
+    return unsafe String(validating: bytes, as: UTF8.self)
   }
 
   mutating func make(_ method: _Demangler.WriterMethod, _ arguments: [_Demangler.WriterValue]) {
@@ -97,19 +125,19 @@ private struct Decoder {
         case .nominal:
           guard let kind = next(), let style = next(), let name = readName(), let parent = pop() else { return nil }
           var other: String? = nil
-          if style == 1 { other = readName() }
+          if style & 1 != 0 { other = readName() }
           let kinds: [_Demangler.WriterTag] = [.class, .enum, .structure, .other]
           guard Int(kind) < kinds.count else { return nil }
-          make(.nominal, [.caseName(kinds[Int(kind)]), .value(parent), declaration(kind, name: name, other: other)])
+          make(.nominal, [.caseName(kinds[Int(kind)]), .value(parent), declaration(0, name: name, other: other)])
         case .protocol:
           guard let style = next(), let name = readName(), let parent = pop() else { return nil }
           var other: String? = nil
-          if style == 1 { other = readName() }
-          make(.protocol, [.value(parent), declaration(0, name: name, other: other)])
+          if style & 1 != 0 { other = readName() }
+          make(style & 2 != 0 ? .protocolType : .protocol, [.value(parent), declaration(0, name: name, other: other)])
         case .typeAlias:
           guard let style = next(), let name = readName(), let parent = pop() else { return nil }
           var other: String? = nil
-          if style == 1 { other = readName() }
+          if style & 1 != 0 { other = readName() }
           make(.typeAlias, [.value(parent), declaration(0, name: name, other: other)])
         case .extension:
           guard let module = pop(), let extended = pop() else { return nil }
@@ -141,7 +169,8 @@ private struct Decoder {
             if pointer != 0 {
               let bytes = unsafe UnsafeBufferPointer(
                 start: UnsafePointer<UInt8>(bitPattern: pointer), count: Int(length))
-              label = unsafe String(decoding: bytes, as: UTF8.self)
+              guard let valid = unsafe String(validating: bytes, as: UTF8.self) else { return nil }
+              label = valid
             }
             labels.append((label, variadic != 0))
           }
@@ -170,6 +199,106 @@ private struct Decoder {
           if kind == 1 { arguments.append(.boolean(true)) }
           if let superclass { arguments.append(.value(superclass)) }
           make(.protocolComposition, arguments)
+        case .function:
+          guard let flags = next(), let count = next() else { return nil }
+          var parameterFlags: [UInt] = []
+          for _ in 0..<Int(count) {
+            guard let bits = next() else { return nil }
+            parameterFlags.append(bits)
+          }
+          // bits 0-2 the kind, 3 async, 4 sendable, 5 sending result, 6-7 throws (untyped, typed),
+          // 8-10 differentiable (forward, reverse, normal, linear), 11-12 isolation (any, nonsending, actor)
+          let isolation = (flags >> 11) & 3
+          let throwsKind = (flags >> 6) & 3
+          var actor: Int? = nil
+          if isolation == 3 { guard let found = pop() else { return nil }; actor = found }
+          var thrown: Int? = nil
+          if throwsKind == 2 { guard let found = pop() else { return nil }; thrown = found }
+          guard let result = pop(), let types = popMany(Int(count)) else { return nil }
+          var parameters: [_Demangler.WriterValue] = []
+          for (type, bits) in zip(types, parameterFlags) {
+            let convention: _Demangler.WriterTag? = [nil, .inout, .shared, .owned][Int((bits >> 1) & 3)]
+            // type, noDerivative, convention, isolated, sending, compileTimeLiteral, compileTimeConstant, label, variadic
+            parameters.append(.data(.parameter, [
+              .value(type), .optional(bits & 1 != 0 ? .boolean(true) : nil),
+              .optional(convention.map { .caseName($0) }),
+              .optional(bits & 8 != 0 ? .boolean(true) : nil), .optional(bits & 16 != 0 ? .boolean(true) : nil),
+              .optional(nil), .optional(nil), .optional(nil), .optional(bits & 32 != 0 ? .boolean(true) : nil),
+            ]))
+          }
+          var throwsValue: _Demangler.WriterValue? = nil
+          if throwsKind == 1 { throwsValue = .caseName(.untyped) }
+          if let thrown { throwsValue = .data(.typed, [.value(thrown)]) }
+          let differentiable: _Demangler.WriterTag? = [nil, .forward, .reverse, .normal, .linear][Int(min((flags >> 8) & 7, 4))]
+          var isolationValue: _Demangler.WriterValue? = nil
+          if isolation == 1 { isolationValue = .caseName(.any) }
+          if isolation == 2 { isolationValue = .caseName(.nonsending) }
+          if let actor { isolationValue = .data(.globalActor, [.value(actor)]) }
+          let signature: _Demangler.WriterValue = .data(.signature, [
+            .value(result), .optional(nil), .list(parameters),
+            .data(.attributes, [
+              .optional(flags & 8 != 0 ? .boolean(true) : nil), .optional(flags & 16 != 0 ? .boolean(true) : nil),
+              .optional(throwsValue), .optional(differentiable.map { .caseName($0) }),
+              .optional(isolationValue), .optional(flags & 32 != 0 ? .boolean(true) : nil),
+            ]),
+          ])
+          switch flags & 7 {
+            case 0: make(.function, [signature])
+            case 1: make(.specialFunction, [signature, .caseName(.noEscape)])
+            case 2: make(.specialFunction, [signature, .caseName(.block)])
+            case 3: make(.specialFunction, [signature, .caseName(.c)])
+            case 4: make(.specialFunction, [signature, .caseName(.thin)])
+            case 5: make(.specialFunction, [signature, .caseName(.calledOnce)])
+            case 6: make(.specialFunction, [signature, .caseName(.calledAtMostOnce)])
+            default: return nil
+          }
+        case .pack:
+          guard let count = next(), let elements = popMany(Int(count)) else { return nil }
+          make(.pack, [.list(elements.map { .value($0) })])
+        case .integer:
+          guard let value = next() else { return nil }
+          make(.integerType, [.integer(Int(bitPattern: value))])
+        case .negativeInteger:
+          guard let value = next() else { return nil }
+          make(.negativeIntegerType, [.integer(Int(bitPattern: value))])
+        case .builtin:
+          guard let code = next(), let number = next(), let kind = BuiltinOperand(rawValue: code) else { return nil }
+          switch kind {
+            case .integer: make(.builtinInteger, [.integer(Int(number))])
+            case .float: make(.builtinFloat, [.integer(Int(number))])
+            case .rawPointer: make(.builtin, [.caseName(.rawPointer)])
+            case .nativeObject: make(.builtin, [.caseName(.nativeObject)])
+            case .bridgeObject: make(.builtin, [.caseName(.bridgeObject)])
+            case .unsafeValueBuffer: make(.builtin, [.caseName(.unsafeValueBuffer)])
+            case .defaultActorStorage: make(.builtin, [.caseName(.defaultActorStorage)])
+            case .nonDefaultDistributedActorStorage: make(.builtin, [.caseName(.nonDefaultDistributedActorStorage)])
+            case .executor: make(.builtin, [.caseName(.executor)])
+            case .word: make(.builtin, [.caseName(.word)])
+            case .unknownObject: make(.builtin, [.caseName(.unknownObject)])
+            case .intLiteral: make(.builtin, [.caseName(.intLiteral)])
+          }
+        case .builtinVector:
+          guard let count = next(), let element = pop() else { return nil }
+          make(.builtinVector, [.value(element), .integer(Int(count))])
+        case .genericParameter:
+          guard let depth = next(), let index = next() else { return nil }
+          make(.genericParameter, [.data(.genericParamIndex, [.integer(Int(bitPattern: depth)), .integer(Int(bitPattern: index))])])
+        case .dependentMember:
+          guard let inProtocol = next(), let name = readName() else { return nil }
+          var member: _Demangler.WriterValue = .data(.plain, [.name(name)])
+          if inProtocol != 0 {
+            guard let proto = pop() else { return nil }
+            member = .data(.inProtocol, [.name(name), .value(proto)])
+          }
+          guard let base = pop() else { return nil }
+          make(.dependentMember, [.value(base), member])
+        case .constrainedExistential:
+          guard let count = next(), let pairs = popMany(Int(count) * 2), let base = pop() else { return nil }
+          var requirements: [_Demangler.WriterValue] = []
+          for index in stride(from: 0, to: pairs.count, by: 2) {
+            requirements.append(.data(.sameType, [.value(pairs[index]), .value(pairs[index + 1])]))
+          }
+          make(.constrainedExistential, [.value(base), .list(requirements)])
       }
     }
     return stack.count == 1 ? stack[0] : nil

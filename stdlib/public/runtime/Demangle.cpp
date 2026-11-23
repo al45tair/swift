@@ -18,6 +18,7 @@
 #include "swift/Runtime/Portability.h"
 #include "swift/Strings.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include <inttypes.h>
@@ -988,9 +989,19 @@ intptr_t _swift_generatedWriteMangledName(const uintptr_t *operations, size_t co
                                           char *output, size_t capacity);
 
 namespace {
+// The operations that `GeneratedMangledNameWriter.swift` reads, in the same order
 enum GeneratedOperation : uintptr_t {
   OpModule, OpNominal, OpProtocol, OpExtension, OpBound, OpNested, OpTuple, OpMetatype,
-  OpExistentialMetatype, OpComposition, OpTypeAlias
+  OpExistentialMetatype, OpComposition, OpTypeAlias, OpFunction, OpPack, OpInteger,
+  OpNegativeInteger, OpBuiltin, OpBuiltinVector, OpGenericParameter, OpDependentMember,
+  OpConstrainedExistential
+};
+
+// What a builtin type is, for `OpBuiltin`, in the same order as in the Swift file
+enum GeneratedBuiltin : uintptr_t {
+  BuiltinInteger, BuiltinFloat, BuiltinRawPointer, BuiltinNativeObject, BuiltinBridgeObject,
+  BuiltinUnsafeValueBuffer, BuiltinDefaultActorStorage, BuiltinNonDefaultDistributedActorStorage,
+  BuiltinExecutor, BuiltinWord, BuiltinUnknownObject, BuiltinIntLiteral
 };
 
 struct GeneratedReplay {
@@ -999,13 +1010,284 @@ struct GeneratedReplay {
   unsigned depth = 0;
   /// What the first thing that can't be replayed is, for the log
   const char *why = nullptr;
+  /// Whether the types that are made are made without the arguments of the generic types in them,
+  /// because the arguments are made after the type, in the groups that the levels of it say
+  bool unbound = false;
 
   void name(StringRef text) {
-    for (unsigned char byte : text)
-      if (byte >= 0x80)
-        ok = false, why = why ? why : "a name that isn't ASCII";
     ops.push_back(reinterpret_cast<uintptr_t>(text.data()));
     ops.push_back(text.size());
+  }
+
+  /// The name of a declaration, which is a plain one, or one of a related entity, which has the
+  /// name and then the kind of what it is related by
+  void declaration(NodePointer node, bool asType = false) {
+    uintptr_t style = asType ? 2 : 0;
+    if (node->getKind() == Node::Kind::Identifier) {
+      ops.push_back(style);
+      return name(node->getText());
+    }
+    if (node->getKind() == Node::Kind::RelatedEntityDeclName && node->getNumChildren() == 2 &&
+        node->getChild(0)->getKind() == Node::Kind::Identifier &&
+        node->getChild(1)->getKind() == Node::Kind::Identifier) {
+      ops.push_back(style | 1);
+      name(node->getChild(1)->getText());
+      return name(node->getChild(0)->getText());
+    }
+    ok = false;
+  }
+
+  /// A protocol, in a `Type` or not, as a type if `asType`
+  void protocol(NodePointer node, bool asType) {
+    while (node->getKind() == Node::Kind::Type && node->getNumChildren() == 1)
+      node = node->getFirstChild();
+    if (node->getKind() != Node::Kind::Protocol || node->getNumChildren() != 2)
+      return void(ok = false);
+    replay(node->getChild(0));
+    ops.push_back(OpProtocol);
+    declaration(node->getChild(1), asType);
+  }
+
+  /// A builtin type, by the name that the runtime gives it
+  void builtin(StringRef text) {
+    if (!text.consume_front("Builtin."))
+      return void(ok = false);
+    builtinName(text);
+  }
+
+  /// A builtin type by the part of its name that is after `Builtin.`
+  void builtinName(StringRef text) {
+    if (text.consume_front("Vec")) {
+      // `Vec4xInt8`: how many, `x`, and the type of each
+      unsigned count = 0;
+      size_t x = text.find('x');
+      if (x == StringRef::npos || text.substr(0, x).getAsInteger(10, count))
+        return void(ok = false);
+      builtinName(text.substr(x + 1));
+      ops.push_back(OpBuiltinVector);
+      ops.push_back(count);
+      return;
+    }
+    uintptr_t kind, number = 0;
+    unsigned bits;
+    if (text == "IntLiteral") {
+      kind = BuiltinIntLiteral;
+    } else if (text.consume_front("Int") && !text.getAsInteger(10, bits)) {
+      kind = BuiltinInteger, number = bits;
+    } else if (text.consume_front("FPIEEE") && !text.getAsInteger(10, bits)) {
+      kind = BuiltinFloat, number = bits;
+    } else if (text == "RawPointer") {
+      kind = BuiltinRawPointer;
+    } else if (text == "NativeObject") {
+      kind = BuiltinNativeObject;
+    } else if (text == "BridgeObject") {
+      kind = BuiltinBridgeObject;
+    } else if (text == "UnsafeValueBuffer") {
+      kind = BuiltinUnsafeValueBuffer;
+    } else if (text == "DefaultActorStorage") {
+      kind = BuiltinDefaultActorStorage;
+    } else if (text == "NonDefaultDistributedActorStorage") {
+      kind = BuiltinNonDefaultDistributedActorStorage;
+    } else if (text == "Executor") {
+      kind = BuiltinExecutor;
+    } else if (text == "Word") {
+      kind = BuiltinWord;
+    } else if (text == "UnknownObject") {
+      kind = BuiltinUnknownObject;
+    } else {
+      return void(ok = false);
+    }
+    ops.push_back(OpBuiltin);
+    ops.push_back(kind);
+    ops.push_back(number);
+  }
+
+  /// A parameter of a function: its flags, and then its type is made
+  void parameter(NodePointer node, bool variadic, llvm::SmallVectorImpl<uintptr_t> &flags) {
+    // bit 0 no derivative, 1-2 convention (inout, shared, owned), 3 isolated, 4 sending, 5 variadic
+    uintptr_t bits = variadic ? 1 << 5 : 0;
+    for (;;) {
+      auto kind = node->getKind();
+      if (kind == Node::Kind::Type && node->getNumChildren() == 1) {
+        node = node->getFirstChild();
+        continue;
+      }
+      if (kind == Node::Kind::Sending)
+        bits |= 1 << 4;
+      else if (kind == Node::Kind::Isolated)
+        bits |= 1 << 3;
+      else if (kind == Node::Kind::InOut)
+        bits |= 1 << 1;
+      else if (kind == Node::Kind::Shared)
+        bits |= 2 << 1;
+      else if (kind == Node::Kind::Owned)
+        bits |= 3 << 1;
+      else if (kind == Node::Kind::NoDerivative)
+        bits |= 1;
+      else
+        break;
+      if (node->getNumChildren() != 1)
+        return void(ok = false);
+      node = node->getFirstChild();
+    }
+    flags.push_back(bits);
+    replay(node);
+  }
+
+  /// A function type: the types of the parameters, the result, the type that it throws if it is
+  /// typed, and the global actor if it has one, and then the flags and the parameters' flags
+  void function(NodePointer node) {
+    uintptr_t flags;
+    switch (node->getKind()) {
+    case Node::Kind::FunctionType: flags = 0; break;
+    case Node::Kind::NoEscapeFunctionType: flags = 1; break;
+    case Node::Kind::ObjCBlock: flags = 2; break;
+    case Node::Kind::CFunctionPointer: flags = 3; break;
+    case Node::Kind::ThinFunctionType: flags = 4; break;
+    case Node::Kind::CalledOnceFunctionType: flags = 5; break;
+    case Node::Kind::CalledAtMostOnceFunctionType: flags = 6; break;
+    default: return void(ok = false);
+    }
+    // bits 0-2 the kind, 3 async, 4 sendable, 5 sending result, 6-7 throws (untyped, typed),
+    // 8-10 differentiable (forward, reverse, normal, linear), 11-12 isolation (any, nonsending, actor)
+    NodePointer arguments = nullptr, result = nullptr, thrown = nullptr, actor = nullptr;
+    for (auto child : *node) {
+      switch (child->getKind()) {
+      case Node::Kind::SendingResultFunctionType: flags |= 1 << 5; break;
+      case Node::Kind::GlobalActorFunctionType:
+        if (child->getNumChildren() != 1)
+          return void(ok = false);
+        flags |= 3 << 11, actor = child->getFirstChild();
+        break;
+      case Node::Kind::IsolatedAnyFunctionType: flags |= 1 << 11; break;
+      case Node::Kind::NonIsolatedCallerFunctionType: flags |= 2 << 11; break;
+      case Node::Kind::DifferentiableFunctionType:
+        switch ((char)child->getIndex()) {
+        case 'f': flags |= 1 << 8; break;
+        case 'r': flags |= 2 << 8; break;
+        case 'd': flags |= 3 << 8; break;
+        case 'l': flags |= 4 << 8; break;
+        default: return void(ok = false);
+        }
+        break;
+      case Node::Kind::ThrowsAnnotation: flags |= 1 << 6; break;
+      case Node::Kind::TypedThrowsAnnotation:
+        if (child->getNumChildren() != 1)
+          return void(ok = false);
+        flags |= 2 << 6, thrown = child->getFirstChild();
+        break;
+      case Node::Kind::ConcurrentFunctionType: flags |= 1 << 4; break;
+      case Node::Kind::AsyncAnnotation: flags |= 1 << 3; break;
+      case Node::Kind::ArgumentTuple: arguments = child; break;
+      case Node::Kind::ReturnType: result = child; break;
+      default: return void(ok = false);
+      }
+    }
+    if (!arguments || !result || arguments->getNumChildren() != 1 || result->getNumChildren() != 1)
+      return void(ok = false);
+
+    // The parameters are the elements of a tuple, or a single parameter that isn't a tuple
+    llvm::SmallVector<uintptr_t, 8> parameterFlags;
+    NodePointer inner = arguments->getFirstChild();
+    while (inner->getKind() == Node::Kind::Type && inner->getNumChildren() == 1)
+      inner = inner->getFirstChild();
+    if (inner->getKind() == Node::Kind::Tuple) {
+      for (auto element : *inner) {
+        if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
+          return void(ok = false);
+        bool variadic = element->getFirstChild()->getKind() == Node::Kind::VariadicMarker;
+        if (element->getNumChildren() != (variadic ? 2 : 1))
+          return void(ok = false);
+        parameter(element->getLastChild(), variadic, parameterFlags);
+      }
+    } else {
+      parameter(inner, false, parameterFlags);
+    }
+    replay(result->getFirstChild());
+    if (thrown)
+      replay(thrown);
+    if (actor)
+      replay(actor);
+    ops.push_back(OpFunction);
+    ops.push_back(flags);
+    ops.push_back(parameterFlags.size());
+    for (auto bits : parameterFlags)
+      ops.push_back(bits);
+  }
+
+  static NodePointer unwrapType(NodePointer node) {
+    while (node->getKind() == Node::Kind::Type && node->getNumChildren() == 1)
+      node = node->getFirstChild();
+    return node;
+  }
+
+  static bool isBoundGeneric(Node::Kind kind) {
+    return kind == Node::Kind::BoundGenericStructure || kind == Node::Kind::BoundGenericClass ||
+           kind == Node::Kind::BoundGenericEnum || kind == Node::Kind::BoundGenericOtherNominalType;
+  }
+
+  static bool isNominal(Node::Kind kind) {
+    return kind == Node::Kind::Structure || kind == Node::Kind::Class || kind == Node::Kind::Enum ||
+           kind == Node::Kind::OtherNominalType || kind == Node::Kind::TypeAlias ||
+           kind == Node::Kind::Protocol;
+  }
+
+  /// Whether a type has generic arguments, or is in a type or an extension that has
+  static bool specialized(NodePointer node) {
+    for (node = unwrapType(node);;) {
+      auto kind = node->getKind();
+      if (isBoundGeneric(kind))
+        return true;
+      if (isNominal(kind) && node->getNumChildren() > 0)
+        node = unwrapType(node->getFirstChild());
+      else if (kind == Node::Kind::Extension && node->getNumChildren() > 1)
+        node = unwrapType(node->getChild(1));
+      else
+        return false;
+    }
+  }
+
+  /// A type that has generic arguments, or is in one that has: the type without any, and then
+  /// the arguments in a group for each of the types that it is in, from the outermost, and the
+  /// one that it is, as the remangler does, with no arguments for a type that isn't generic
+  void specializedType(NodePointer type) {
+    llvm::SmallVector<NodePointer, 4> groups;
+    for (auto node = unwrapType(type);;) {
+      auto kind = node->getKind();
+      if (isBoundGeneric(kind) && node->getNumChildren() == 2) {
+        groups.push_back(node->getChild(1));
+        auto nominal = unwrapType(node->getFirstChild());
+        if (nominal->getNumChildren() == 0)
+          return void(ok = false);
+        node = unwrapType(nominal->getFirstChild());
+      } else if (isNominal(kind) && node->getNumChildren() > 0) {
+        groups.push_back(nullptr);
+        node = unwrapType(node->getFirstChild());
+      } else if (kind == Node::Kind::Extension && node->getNumChildren() > 1) {
+        node = unwrapType(node->getChild(1));
+      } else {
+        break;
+      }
+    }
+    std::reverse(groups.begin(), groups.end());
+    // The type, with the types that it is in, without the arguments of any
+    unbound = true;
+    replayNode(unwrapType(type));
+    unbound = false;
+    if (!ok)
+      return;
+    for (auto group : groups)
+      if (group)
+        typeList(group);
+    if (groups.size() == 1) {
+      ops.push_back(OpBound);
+      ops.push_back(groups[0]->getNumChildren());
+      return;
+    }
+    ops.push_back(OpNested);
+    ops.push_back(groups.size());
+    for (auto group : groups)
+      ops.push_back(group ? group->getNumChildren() : 0);
   }
 
   void typeList(NodePointer list) {
@@ -1013,28 +1295,28 @@ struct GeneratedReplay {
       ok = false;
     else
       for (auto child : *list)
-        replay(child, nullptr);
+        replay(child);
   }
 
-  void replay(NodePointer node, llvm::SmallVectorImpl<NodePointer> *levels) {
+  void replay(NodePointer node) {
     if (!ok)
       return;
     if (++depth > 64) {
       ok = false;
       return;
     }
-    replayNode(node, levels);
+    replayNode(node);
     if (!ok && !why)
       why = Demangle::getNodeKindString(node->getKind());
     --depth;
   }
 
-  void replayNode(NodePointer node, llvm::SmallVectorImpl<NodePointer> *levels) {
+  void replayNode(NodePointer node) {
     switch (node->getKind()) {
     case Node::Kind::Type:
       if (node->getNumChildren() != 1)
         return void(ok = false);
-      return replay(node->getFirstChild(), levels);
+      return replay(node->getFirstChild());
     case Node::Kind::Module:
       if (!node->hasText())
         return void(ok = false);
@@ -1044,75 +1326,51 @@ struct GeneratedReplay {
     case Node::Kind::Class:
     case Node::Kind::Enum:
     case Node::Kind::OtherNominalType: {
-      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
+      if (node->getNumChildren() != 2)
         return void(ok = false);
-      replay(node->getChild(0), levels);
+      if (!unbound && specialized(node))
+        return specializedType(node);
+      replay(node->getChild(0));
       uintptr_t kind = node->getKind() == Node::Kind::Class      ? 0
                        : node->getKind() == Node::Kind::Enum     ? 1
                        : node->getKind() == Node::Kind::Structure ? 2
                                                                   : 3;
       ops.push_back(OpNominal);
       ops.push_back(kind);
-      ops.push_back(0);
-      return name(node->getChild(1)->getText());
+      return declaration(node->getChild(1));
     }
     case Node::Kind::TypeAlias:
-      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
+      if (node->getNumChildren() != 2)
         return void(ok = false);
-      replay(node->getChild(0), levels);
+      if (!unbound && specialized(node))
+        return specializedType(node);
+      replay(node->getChild(0));
       ops.push_back(OpTypeAlias);
-      ops.push_back(0);
-      return name(node->getChild(1)->getText());
+      return declaration(node->getChild(1));
     case Node::Kind::Protocol:
-      if (node->getNumChildren() != 2 || node->getChild(1)->getKind() != Node::Kind::Identifier)
-        return void(ok = false);
-      replay(node->getChild(0), levels);
-      ops.push_back(OpProtocol);
-      ops.push_back(0);
-      return name(node->getChild(1)->getText());
+      return protocol(node, false);
     case Node::Kind::Extension:
       if (node->getNumChildren() != 2)
         return void(ok = false);
-      replay(node->getChild(1), nullptr);
-      replay(node->getChild(0), nullptr);
+      replay(node->getChild(1));
+      replay(node->getChild(0));
       ops.push_back(OpExtension);
       return;
     case Node::Kind::BoundGenericStructure:
     case Node::Kind::BoundGenericClass:
     case Node::Kind::BoundGenericEnum:
-    case Node::Kind::BoundGenericOtherNominalType: {
+    case Node::Kind::BoundGenericOtherNominalType:
       if (node->getNumChildren() != 2)
         return void(ok = false);
-      llvm::SmallVector<NodePointer, 4> own;
-      auto collected = levels ? levels : &own;
-      collected->push_back(node->getChild(1));
-      replay(node->getChild(0), collected);
-      // A type that is in a generic type is a part of the type that the outer call makes
-      if (levels)
-        return;
-      if (own.size() == 1) {
-        typeList(own[0]);
-        ops.push_back(OpBound);
-        ops.push_back(own[0]->getNumChildren());
-        return;
-      }
-      uintptr_t total = 0;
-      for (auto level = own.rbegin(); level != own.rend(); ++level) {
-        typeList(*level);
-        total += (*level)->getNumChildren();
-      }
-      (void)total;
-      ops.push_back(OpNested);
-      ops.push_back(own.size());
-      for (auto level = own.rbegin(); level != own.rend(); ++level)
-        ops.push_back((*level)->getNumChildren());
-      return;
-    }
+      // Without the arguments, if they are made after, with those of the types that it is in
+      if (unbound)
+        return replay(node->getChild(0));
+      return specializedType(node);
     case Node::Kind::Tuple: {
       for (auto element : *node) {
         if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
           return void(ok = false);
-        replay(element->getLastChild(), nullptr);
+        replay(element->getLastChild());
       }
       ops.push_back(OpTuple);
       ops.push_back(node->getNumChildren());
@@ -1133,12 +1391,12 @@ struct GeneratedReplay {
     case Node::Kind::Metatype:
       if (node->getNumChildren() != 1)
         return void(ok = false);
-      replay(node->getFirstChild(), nullptr);
+      replay(node->getFirstChild());
       return void(ops.push_back(OpMetatype));
     case Node::Kind::ExistentialMetatype:
       if (node->getNumChildren() != 1)
         return void(ok = false);
-      replay(node->getFirstChild(), nullptr);
+      replay(node->getFirstChild());
       return void(ops.push_back(OpExistentialMetatype));
     case Node::Kind::ProtocolList:
     case Node::Kind::ProtocolListWithAnyObject:
@@ -1157,12 +1415,85 @@ struct GeneratedReplay {
       }
       typeList(list);
       if (kind == Node::Kind::ProtocolListWithClass)
-        replay(node->getChild(1), nullptr);
+        replay(node->getChild(1));
       ops.push_back(OpComposition);
       ops.push_back(list->getNumChildren());
       ops.push_back(kind == Node::Kind::ProtocolList                 ? 0
                     : kind == Node::Kind::ProtocolListWithAnyObject ? 1
                                                                      : 2);
+      return;
+    }
+    case Node::Kind::FunctionType:
+    case Node::Kind::NoEscapeFunctionType:
+    case Node::Kind::ObjCBlock:
+    case Node::Kind::CFunctionPointer:
+    case Node::Kind::ThinFunctionType:
+    case Node::Kind::CalledOnceFunctionType:
+    case Node::Kind::CalledAtMostOnceFunctionType:
+      return function(node);
+    case Node::Kind::Pack:
+      for (auto child : *node)
+        replay(child);
+      ops.push_back(OpPack);
+      ops.push_back(node->getNumChildren());
+      return;
+    case Node::Kind::Integer:
+      ops.push_back(OpInteger);
+      ops.push_back(node->getIndex());
+      return;
+    case Node::Kind::NegativeInteger:
+      ops.push_back(OpNegativeInteger);
+      ops.push_back(-(intptr_t)node->getIndex());
+      return;
+    case Node::Kind::BuiltinTypeName:
+      if (!node->hasText())
+        return void(ok = false);
+      return builtin(node->getText());
+    case Node::Kind::DependentGenericParamType:
+      if (node->getNumChildren() != 2)
+        return void(ok = false);
+      ops.push_back(OpGenericParameter);
+      ops.push_back(node->getChild(0)->getIndex());
+      ops.push_back(node->getChild(1)->getIndex());
+      return;
+    case Node::Kind::ConstrainedExistentialSelf:
+      // Which the writer spells `s`, and not as the parameter 0 0
+      ops.push_back(OpGenericParameter);
+      ops.push_back((uintptr_t)-1);
+      ops.push_back((uintptr_t)-1);
+      return;
+    case Node::Kind::DependentMemberType: {
+      // The base, and then the protocol if the associated type has one
+      if (node->getNumChildren() != 2)
+        return void(ok = false);
+      auto reference = node->getChild(1);
+      if (reference->getKind() != Node::Kind::DependentAssociatedTypeRef ||
+          reference->getNumChildren() == 0 || reference->getNumChildren() > 2 ||
+          reference->getFirstChild()->getKind() != Node::Kind::Identifier)
+        return void(ok = false);
+      replay(node->getFirstChild());
+      bool inProtocol = reference->getNumChildren() == 2;
+      if (inProtocol)
+        protocol(reference->getChild(1), true);
+      ops.push_back(OpDependentMember);
+      ops.push_back(inProtocol);
+      return name(reference->getFirstChild()->getText());
+    }
+    case Node::Kind::ConstrainedExistential: {
+      if (node->getNumChildren() != 2 ||
+          node->getChild(1)->getKind() != Node::Kind::ConstrainedExistentialRequirementList)
+        return void(ok = false);
+      replay(node->getFirstChild());
+      auto requirements = node->getChild(1);
+      for (auto requirement : *requirements) {
+        if (requirement->getKind() != Node::Kind::DependentGenericSameTypeRequirement ||
+            requirement->getNumChildren() != 2)
+          return void(ok = false);
+        replay(requirement->getChild(0));
+        replay(requirement->getChild(1));
+      }
+      ops.push_back(OpConstrainedExistential);
+      ops.push_back(requirements->getNumChildren());
       return;
     }
     default:
@@ -1175,7 +1506,7 @@ struct GeneratedReplay {
 bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
                                         const char **why) {
   GeneratedReplay replay;
-  replay.replay(node, nullptr);
+  replay.replay(node);
   if (why)
     *why = replay.why;
   if (!replay.ok || replay.ops.empty())

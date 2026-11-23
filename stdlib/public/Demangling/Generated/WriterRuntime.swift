@@ -138,15 +138,19 @@ extension _Demangler {
     var producers: [Set<WriterMethod>]
     /// The name of each known type of the standard library, and its case
     var standardTypes: [String: WriterTag]
+    /// The same for the second set of known types, which `knownType(.second(...))` makes
+    var secondStandardTypes: [String: WriterTag]
 
     init(
       productions: [[WriterProduction]], enumerations: Set<WriterRule>,
-      producers: [Set<WriterMethod>], standardTypes: [String: WriterTag]
+      producers: [Set<WriterMethod>], standardTypes: [String: WriterTag],
+      secondStandardTypes: [String: WriterTag]
     ) {
       self.productions = productions
       self.enumerations = enumerations
       self.producers = producers
       self.standardTypes = standardTypes
+      self.secondStandardTypes = secondStandardTypes
     }
   }
 
@@ -225,8 +229,8 @@ extension _Demangler {
           var given = nodes[index].arguments
           if nodes[index].method != method {
             // A type of the standard library is the known type that it is, however it was made
-            guard method == .knownType, let tag = standardTag(index) else { return false }
-            given = [.caseName(tag)]
+            guard method == .knownType, let arguments = standardArguments(index) else { return false }
+            given = arguments
           }
           // A generic parameter is one argument, which has a depth and an index, and `x` is the grammar's
           // way of saying 0 and 0
@@ -385,7 +389,7 @@ extension _Demangler {
             // One item is itself, and more are the elements of a tuple.  An item that is a type that is a tuple,
             // without anything about the parameter written on it, would be read as the elements of the tuple,
             // so it is the element of a tuple of one
-            if items.count == 1, !isBareTupleParameter(items[0]) {
+            if items.count == 1, !needsTuple(items[0]) {
               serialize(items[0], as: source)
             } else {
               nodes.append(WriterNode(method: .tuple, arguments: [.list(items)]))
@@ -419,12 +423,15 @@ extension _Demangler {
       }
     }
 
-    /// A parameter that is only a type, and the type is a tuple
-    private func isBareTupleParameter(_ value: WriterValue) -> Bool {
-      guard case .data(.parameter, let fields) = value, case .value(let index)? = fields.first,
-        nodes[index].method == .tuple
-      else { return false }
-      return fields.dropFirst().allSatisfy { $0 == .optional(nil) }
+    /// A single parameter that has to be written as the element of a tuple, because it has a label or
+    /// is variadic, or is only a type that is a tuple
+    private func needsTuple(_ value: WriterValue) -> Bool {
+      guard case .data(.parameter, let fields) = value, case .value(let index)? = fields.first else { return false }
+      // The label and whether it is variadic are the last two fields
+      if fields.count >= 2, fields[fields.count - 1] != .optional(nil) || fields[fields.count - 2] != .optional(nil) {
+        return true
+      }
+      return nodes[index].method == .tuple && fields.dropFirst().allSatisfy { $0 == .optional(nil) }
     }
 
     /// A type in a type that has arguments too: the arguments of each of the types that it is in, from the
@@ -451,21 +458,36 @@ extension _Demangler {
       substitutions.append(k)
     }
 
-    /// The case of the known type that a nominal type of the standard library is
-    private func standardTag(_ index: Int) -> WriterTag? {
+    /// What `knownType` is given for a type or a protocol of the standard library: the case of the
+    /// known type, or of the second set
+    private func standardArguments(_ index: Int) -> [WriterValue]? {
       let node = nodes[index]
-      guard node.method == .nominal, node.arguments.count == 3,
-        case .value(let parent) = node.arguments[1], nodes[parent].method == .module,
-        nodes[parent].arguments == [.name("Swift")],
-        case .data(.plain, let names) = node.arguments[2], case .name(let name)? = names.first
+      let parent: Int
+      let declaration: WriterValue
+      switch node.method {
+        case .nominal:
+          guard node.arguments.count == 3, case .value(let found) = node.arguments[1] else { return nil }
+          parent = found
+          declaration = node.arguments[2]
+        case .protocol, .protocolType:
+          guard node.arguments.count == 2, case .value(let found) = node.arguments[0] else { return nil }
+          parent = found
+          declaration = node.arguments[1]
+        default:
+          return nil
+      }
+      guard nodes[parent].method == .module, nodes[parent].arguments == [.name("Swift")],
+        case .data(.plain, let names) = declaration, case .name(let name)? = names.first
       else { return nil }
-      return table.standardTypes[name]
+      if let tag = table.standardTypes[name] { return [.caseName(tag)] }
+      if let tag = table.secondStandardTypes[name] { return [.data(.second, [.caseName(tag)])] }
+      return nil
     }
 
-    /// A nominal type of the standard library, as the known type that it is
+    /// A type of the standard library, as the known type that it is
     private mutating func standardForm(_ index: Int) -> WriterValue? {
-      guard let tag = standardTag(index) else { return nil }
-      nodes.append(WriterNode(method: .knownType, arguments: [.caseName(tag)]))
+      guard let arguments = standardArguments(index) else { return nil }
+      nodes.append(WriterNode(method: .knownType, arguments: arguments))
       return .value(nodes.count - 1)
     }
 
@@ -576,8 +598,11 @@ extension _Demangler {
           if n <= 1 { out.append(UInt8(ascii: "_")) } else { out += Array("\(n - 2)_".utf8) }
         case (.genericParamIndex, .data(.genericParamIndex, let parts)):
           guard case .integer(let depth) = parts[0], case .integer(let index) = parts[1] else { fail("a generic parameter"); return }
-          // The `q` or the other letter is in front of it, in the production
-          if depth != 0 {
+          // The `q` or the other letter is in front of it, in the production.  A depth of -1 is the `Self`
+          // of a constrained existential, which the runtime makes, and which is not the parameter 0 0
+          if depth == -1 {
+            out.append(UInt8(ascii: "s"))
+          } else if depth != 0 {
             out.append(UInt8(ascii: "d"))
             mangleIndex(depth - 1)
             mangleIndex(index)
@@ -675,10 +700,81 @@ extension _Demangler {
       substitutions.append(k)
     }
 
+    /// Swift's punycode (RFC 3492 with `_` for the delimiter, `a`...`z` and `A`...`J` for digits) of an
+    /// identifier, in which the ASCII characters that aren't in a symbol are mapped to 0xD800 and up
+    private func encodePunycode(_ string: String) -> [UInt8]? {
+      let base = 36, tmin = 1, tmax = 26, skew = 38, damp = 700
+      var codePoints: [UInt32] = []
+      for scalar in string.unicodeScalars {
+        var value = scalar.value
+        if value < 0x80 {
+          let c = UInt8(value)
+          let symbol = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36
+          if !symbol { value += 0xD800 }
+        }
+        codePoints.append(value)
+      }
+      func digit(_ d: Int) -> UInt8 { return d < 26 ? UInt8(ascii: "a") + UInt8(d) : UInt8(ascii: "A") + UInt8(d - 26) }
+      func adapt(_ delta: Int, _ points: Int, _ first: Bool) -> Int {
+        var delta = first ? delta / damp : delta / 2
+        delta += delta / points
+        var k = 0
+        while delta > ((base - tmin) * tmax) / 2 {
+          delta /= base - tmin
+          k += base
+        }
+        return k + (((base - tmin + 1) * delta) / (delta + skew))
+      }
+      var result: [UInt8] = []
+      var n: UInt32 = 128
+      var delta = 0
+      var bias = 72
+      var h = 0
+      for c in codePoints where c < 0x80 {
+        h += 1
+        result.append(UInt8(c))
+      }
+      let b = h
+      if b > 0 { result.append(UInt8(ascii: "_")) }
+      while h < codePoints.count {
+        var m: UInt32 = 0x10FFFF
+        for c in codePoints where c >= n && c < m { m = c }
+        let (product, overflow) = Int(m - n).multipliedReportingOverflow(by: h + 1)
+        guard !overflow, delta <= Int.max - product else { return nil }
+        delta += product
+        n = m
+        for c in codePoints {
+          if c < n { delta += 1 }
+          if c == n {
+            var q = delta
+            var k = base
+            while true {
+              let t = k <= bias ? tmin : k >= bias + tmax ? tmax : k - bias
+              if q < t { break }
+              result.append(digit(t + ((q - t) % (base - t))))
+              q = (q - t) / (base - t)
+              k += base
+            }
+            result.append(digit(q))
+            bias = adapt(delta, h + 1, h == b)
+            delta = 0
+            h += 1
+          }
+        }
+        delta += 1
+        n += 1
+      }
+      return result
+    }
+
     private mutating func writeIdentifier(_ string: String) {
       let ident = Array(string.utf8)
       if ident.contains(where: { $0 >= 0x80 }) {
-        fail("an identifier that has to be punycode")
+        // `00`, the length of the punycode, and the punycode, which has no words substituted in it
+        guard let punycode = encodePunycode(string) else { fail("an identifier that can't be punycode"); return }
+        out += Array("00\(punycode.count)".utf8)
+        if let first = punycode.first, isDigit(first) || first == UInt8(ascii: "_") { out.append(UInt8(ascii: "_")) }
+        out += punycode
         return
       }
       var wordsInBuffer = words.count
