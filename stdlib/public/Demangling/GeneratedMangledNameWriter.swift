@@ -61,6 +61,9 @@ private enum Operation: UInt {
   /// A protocol composition with requirements that two types are the same: how many, which are
   /// the values before it, in pairs, after the composition
   case constrainedExistential = 19
+  /// The places where a writer that works as the operations come writes `y` and `_`, which this has no use for
+  case boundBegin = 20
+  case tupleSeparator = 21
 }
 
 /// What a builtin type is, for `Operation.builtin`
@@ -299,6 +302,8 @@ private struct Decoder {
           }
           guard let base = pop() else { return nil }
           make(.dependentMember, [.value(base), member])
+        case .boundBegin, .tupleSeparator:
+          break
         case .constrainedExistential:
           guard let count = next(), let pairs = popMany(Int(count) * 2), let base = pop() else { return nil }
           var requirements: [_Demangler.WriterValue] = []

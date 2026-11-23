@@ -304,6 +304,9 @@ public:
 
   /// The same from the metadata of the type, without a demangling tree.  It returns false, and says why in
   /// `why`, for a type that it doesn't know, which is left to the other.
+  /// How many names the writer that works as the operations come wrote, and how many it left to the other
+  void _swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other);
+
   bool _swift_generatedMangledNameOfMetadata(const Metadata *type,
                                              std::string &name,
                                              const char **why = nullptr);

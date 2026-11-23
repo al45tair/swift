@@ -19,6 +19,7 @@
 #include "swift/Strings.h"
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <vector>
 #include <inttypes.h>
@@ -988,13 +989,43 @@ SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedWriteMangledName(const uintptr_t *operations, size_t count,
                                           char *output, size_t capacity);
 
+// The same from the operations as they are read, without a tree of them, for what it knows; it returns -1 for
+// the rest, which the one above writes.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedStreamMangledName(const uintptr_t *operations, size_t count,
+                                           char *output, size_t capacity);
+
+/// Writes the name that the operations say, by the writer that works from them as they come if it can, and by the one
+/// that makes a tree of them if not.  It returns how long the name is, which can be more than the capacity, or -1.
+static std::atomic<unsigned long long> generatedStreamed{0}, generatedNotStreamed{0};
+
+static intptr_t writeGeneratedName(const uintptr_t *operations, size_t count, char *output,
+                                   size_t capacity) {
+  auto length = _swift_generatedStreamMangledName(operations, count, output, capacity);
+  if (length >= 0) {
+    generatedStreamed++;
+    return length;
+  }
+  generatedNotStreamed++;
+  return _swift_generatedWriteMangledName(operations, count, output, capacity);
+}
+
+void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other) {
+  streamed = generatedStreamed.load();
+  other = generatedNotStreamed.load();
+}
+
 namespace {
 // The operations that `GeneratedMangledNameWriter.swift` reads, in the same order
 enum GeneratedOperation : uintptr_t {
   OpModule, OpNominal, OpProtocol, OpExtension, OpBound, OpNested, OpTuple, OpMetatype,
   OpExistentialMetatype, OpComposition, OpTypeAlias, OpFunction, OpPack, OpInteger,
   OpNegativeInteger, OpBuiltin, OpBuiltinVector, OpGenericParameter, OpDependentMember,
-  OpConstrainedExistential
+  OpConstrainedExistential,
+  // Where the text of a generic type has `y`, after its base and before its arguments, and where a tuple has `_`,
+  // after its first element: the text that comes before is complete, as the writer that works as the operations
+  // come needs, and the one that makes a tree of them doesn't use them
+  OpBoundBegin, OpTupleSeparator
 };
 
 // What a builtin type is, for `OpBuiltin`, in the same order as in the Swift file
@@ -1280,6 +1311,8 @@ struct GeneratedReplay {
     unbound = false;
     if (!ok)
       return;
+    if (groups.size() == 1)
+      ops.push_back(OpBoundBegin);
     for (auto group : groups)
       if (group)
         typeList(group);
@@ -1376,10 +1409,14 @@ struct GeneratedReplay {
         return replay(node->getChild(0));
       return specializedType(node);
     case Node::Kind::Tuple: {
+      bool first = true;
       for (auto element : *node) {
         if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
           return void(ok = false);
         replay(element->getLastChild());
+        if (first)
+          ops.push_back(OpTupleSeparator);
+        first = false;
       }
       ops.push_back(OpTuple);
       ops.push_back(node->getNumChildren());
@@ -1655,6 +1692,8 @@ struct GeneratedWalker : GeneratedReplay {
     if (!specialized || groups.empty())
       return;
     // The arguments, which are made after the type, for each of its levels
+    if (groups.size() == 1)
+      ops.push_back(OpBoundBegin);
     for (auto argument : arguments)
       walkArgument(argument, context);
     if (!ok)
@@ -1850,8 +1889,11 @@ struct GeneratedWalker : GeneratedReplay {
     }
     case MetadataKind::Tuple: {
       auto tuple = static_cast<const TupleTypeMetadata *>(type);
-      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i)
+      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
         walk(tuple->getElement(i).Type);
+        if (i == 0)
+          ops.push_back(OpTupleSeparator);
+      }
       ops.push_back(OpTuple);
       ops.push_back(tuple->NumElements);
       const char *labels = tuple->Labels;
@@ -1991,8 +2033,7 @@ bool swift::_swift_generatedMangledNameOfMetadata(const Metadata *type, std::str
   if (!walker.ok || walker.ops.empty())
     return false;
   char buffer[256];
-  auto length = _swift_generatedWriteMangledName(walker.ops.data(), walker.ops.size(), buffer,
-                                                 sizeof(buffer));
+  auto length = writeGeneratedName(walker.ops.data(), walker.ops.size(), buffer, sizeof(buffer));
   if (length < 0) {
     if (why)
       *why = "the writer";
@@ -2003,8 +2044,7 @@ bool swift::_swift_generatedMangledNameOfMetadata(const Metadata *type, std::str
     return true;
   }
   name.resize(length);
-  return _swift_generatedWriteMangledName(walker.ops.data(), walker.ops.size(), &name[0],
-                                          length) == length;
+  return writeGeneratedName(walker.ops.data(), walker.ops.size(), &name[0], length) == length;
 }
 #endif
 
