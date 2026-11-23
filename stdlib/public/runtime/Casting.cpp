@@ -232,9 +232,12 @@ static void logGeneratedMangledName(const char *format, ...) {
 static void reportGeneratedMangledNames() {
   logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
                           generatedMangledNames.load(), generatedMangledNamesLeft.load());
-  unsigned long long streamed, other;
-  _swift_generatedStreamCounts(streamed, other);
+  unsigned long long streamed, other, declined[32];
+  _swift_generatedStreamCounts(streamed, other, declined);
   logGeneratedMangledName("written as the operations came: %llu, with a tree of them: %llu\n", streamed, other);
+  for (int i = 0; i < 32; ++i)
+    if (declined[i])
+      logGeneratedMangledName("operation %d left to the tree: %llu\n", i, declined[i]);
   if (auto built = nodeBuilds.load())
     logGeneratedMangledName("building the demangling tree of %llu types took %llu ns each\n", built,
                             nodeBuildNanoseconds.load() / built);

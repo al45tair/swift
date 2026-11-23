@@ -165,6 +165,8 @@ private struct StreamWriter: ~Copyable {
   var mergeCount = 0
   var mergeStandard = false
   var failed = false
+  /// The operation that it doesn't write, if it stopped at one, which is for the log, and -1 if not
+  var declined = -1
   /// The operations that are read, and which one is next
   var operations: UnsafePointer<UInt>
   var operationCount: Int
@@ -617,6 +619,76 @@ private struct StreamWriter: ~Copyable {
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
+  /// A protocol: the context that it is in is the last value, then its name.  It is written as a letter of the standard
+  /// library if it is one that has it.  It isn't substituted as a value, but its name is as an identifier.
+  mutating func protocolType(name: Int32) {
+    guard frameCount >= 1 else { failed = true; return }
+    let parent = frames[frameCount - 1]
+    frameCount -= 1
+    let before = parent.before
+    let id = cons(2, Int32(parent.id), name, count: 3)
+    if parent.flags & 1 != 0 {
+      let start = Int(nameOffsets[Int(name)])
+      let length = Int(nameLengths[Int(name)])
+      if let found = standardTypes.find(nameBytes.span, start: start, length: length) {
+        restore(before)
+        let from = Int(standardTypes.letterStarts[found])
+        let to = Int(standardTypes.letterStarts[found + 1])
+        if to - from == 1 {
+          let letter = standardTypes.letterBytes[from]
+          if !tryMerge(letter, standard: true) {
+            append(UInt8(ascii: "S"))
+            append(letter)
+          }
+        } else {
+          append(UInt8(ascii: "S"))
+          for index in from..<to { append(standardTypes.letterBytes[index]) }
+        }
+        push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+        return
+      }
+    }
+    writeIdentifierWithSubstitution(name)
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A composition of protocols: the protocols, which are the last values, with `_` after the first, and then the
+  /// superclass if there is one, and `p` for protocols only, `Xl` for the class bound and `Xc` for a superclass; or `y`
+  /// first if there are no protocols.
+  mutating func composition(count: Int, kind: Int) {
+    let values = count + (kind == 2 ? 1 : 0)
+    guard frameCount >= values, values <= 8, kind <= 2 else { failed = true; return }
+    var before = state()
+    if values > 0 { before = frames[frameCount - values].before }
+    let id = values > 0 ? consOfFrames(Int32(9 + 100 * kind), frameCount - values, values) : cons(Int32(9 + 100 * kind), count: 1)
+    if count == 0 { append(UInt8(ascii: "y")) }
+    switch kind {
+      case 0:
+        append(UInt8(ascii: "p"))
+      case 1:
+        append(UInt8(ascii: "X"))
+        append(UInt8(ascii: "l"))
+      default:
+        append(UInt8(ascii: "X"))
+        append(UInt8(ascii: "c"))
+    }
+    frameCount -= values
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// An extension context: the type that is extended, and then the module, which are the last values, and `E`.
+  mutating func extensionContext() {
+    guard frameCount >= 2 else { failed = true; return }
+    let module = frames[frameCount - 1]
+    let extended = frames[frameCount - 2]
+    // Optional has no text until it has its argument
+    guard extended.flags & 2 == 0 else { failed = true; return }
+    frameCount -= 2
+    let id = cons(3, Int32(extended.id), Int32(module.id), count: 3)
+    append(UInt8(ascii: "E"))
+    push(Frame(before: extended.before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
   // MARK: Reading
 
   /// The next word of the operations, or nothing at the end.
@@ -663,6 +735,15 @@ private struct StreamWriter: ~Copyable {
           if frames[frameCount - 1].flags & 2 == 0 { append(UInt8(ascii: "y")) }
         case 21:
           append(UInt8(ascii: "_"))
+        case 2:
+          // A protocol that is a type, or one that is a related entity, is left to the other
+          guard let style = next(), style == 0, let name = readName() else { return false }
+          protocolType(name: name)
+        case 3:
+          extensionContext()
+        case 9:
+          guard let protocolCount = next(), let kind = next() else { return false }
+          composition(count: Int(protocolCount), kind: Int(kind))
         case 7:
           metatype()
         case 6:
@@ -673,6 +754,7 @@ private struct StreamWriter: ~Copyable {
           }
           tuple(count: Int(elementCount))
         default:
+          declined = Int(code)
           return false
       }
     }
@@ -694,7 +776,8 @@ internal func _swift_generatedStreamMangledName(
 ) -> Int {
   guard let operations = unsafe operations, count > 0 else { return -1 }
   var writer = unsafe StreamWriter(operations: operations, count: count)
-  guard writer.run() else { return -1 }
+  // -1 if it stopped for another reason, and -2 less the operation that it doesn't write
+  guard writer.run() else { return writer.declined >= 0 ? -2 - writer.declined : -1 }
   if let output = unsafe output {
     let room = min(capacity, writer.outCount)
     for index in 0..<room { unsafe output[index] = CChar(bitPattern: writer.out[index]) }

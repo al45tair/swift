@@ -998,6 +998,8 @@ intptr_t _swift_generatedStreamMangledName(const uintptr_t *operations, size_t c
 /// Writes the name that the operations say, by the writer that works from them as they come if it can, and by the one
 /// that makes a tree of them if not.  It returns how long the name is, which can be more than the capacity, or -1.
 static std::atomic<unsigned long long> generatedStreamed{0}, generatedNotStreamed{0};
+/// How many times the writer that works as the operations come left an operation to the other, by the operation
+static std::atomic<unsigned long long> generatedDeclined[32];
 
 static intptr_t writeGeneratedName(const uintptr_t *operations, size_t count, char *output,
                                    size_t capacity) {
@@ -1007,12 +1009,17 @@ static intptr_t writeGeneratedName(const uintptr_t *operations, size_t count, ch
     return length;
   }
   generatedNotStreamed++;
+  if (length <= -2 && -2 - length < 32)
+    generatedDeclined[-2 - length]++;
   return _swift_generatedWriteMangledName(operations, count, output, capacity);
 }
 
-void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other) {
+void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other,
+                                         unsigned long long declined[32]) {
   streamed = generatedStreamed.load();
   other = generatedNotStreamed.load();
+  for (int i = 0; i < 32; ++i)
+    declined[i] = generatedDeclined[i].load();
 }
 
 namespace {
@@ -1459,7 +1466,14 @@ struct GeneratedReplay {
       } else if (list->getKind() != Node::Kind::TypeList) {
         return void(ok = false);
       }
-      typeList(list);
+      // The `_` after the first protocol is made as the first is
+      bool first = true;
+      for (auto child : *list) {
+        replay(child);
+        if (first)
+          ops.push_back(OpTupleSeparator);
+        first = false;
+      }
       if (kind == Node::Kind::ProtocolListWithClass)
         replay(node->getChild(1));
       ops.push_back(OpComposition);
@@ -1561,8 +1575,7 @@ bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
   if (!replay.ok || replay.ops.empty())
     return false;
   char buffer[256];
-  auto length = _swift_generatedWriteMangledName(replay.ops.data(), replay.ops.size(), buffer,
-                                                 sizeof(buffer));
+  auto length = writeGeneratedName(replay.ops.data(), replay.ops.size(), buffer, sizeof(buffer));
   if (length < 0) {
     if (why)
       *why = "the writer";
@@ -1573,8 +1586,7 @@ bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
     return true;
   }
   name.resize(length);
-  return _swift_generatedWriteMangledName(replay.ops.data(), replay.ops.size(), &name[0],
-                                          length) == length;
+  return writeGeneratedName(replay.ops.data(), replay.ops.size(), &name[0], length) == length;
 }
 #endif
 
@@ -1848,12 +1860,17 @@ struct GeneratedWalker : GeneratedReplay {
     case MetadataKind::Existential: {
       auto existential = static_cast<const ExistentialTypeMetadata *>(type);
       auto protocols = existential->getProtocols();
+      bool first = true;
       for (auto protocol : protocols) {
         if (protocol.isObjC())
           return decline("an Objective-C protocol");
         walkContext(protocol.getSwiftProtocol(), {});
         if (!ok)
           return;
+        // The `_` that is after the first protocol of a list
+        if (first)
+          ops.push_back(OpTupleSeparator);
+        first = false;
       }
       uintptr_t kind = 0;
       if (auto superclass = existential->getSuperclassConstraint()) {
