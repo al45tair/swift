@@ -689,6 +689,144 @@ private struct StreamWriter: ~Copyable {
     push(Frame(before: extended.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
+  /// The result of a function that is `()`, which is `y`, and not `yt` as the type is.
+  mutating func emptyResult() {
+    let before = state()
+    append(UInt8(ascii: "y"))
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: cons(22, count: 1)), flags: 0))
+  }
+
+  /// What follows the type of a parameter, which is the last value, by what it has: `Yk` that it has no derivative, `z`, `h` or `n`
+  /// for its convention, `Yi` that it is isolated, `Yu` that it is sending, and `d` that it is variadic.
+  mutating func parameterModifiers(_ bits: Int) {
+    guard frameCount >= 1 else { failed = true; return }
+    let parameter = frames[frameCount - 1]
+    if bits & 1 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "k")) }
+    switch (bits >> 1) & 3 {
+      case 1: append(UInt8(ascii: "z"))
+      case 2: append(UInt8(ascii: "h"))
+      case 3: append(UInt8(ascii: "n"))
+      default: break
+    }
+    if bits & 8 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "i")) }
+    if bits & 16 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "u")) }
+    if bits & 32 != 0 { append(UInt8(ascii: "d")) }
+    frames[frameCount - 1].id = Int16(truncatingIfNeeded: cons(23, Int32(bits), Int32(parameter.id), count: 3))
+  }
+
+  /// The end of the parameters of a function: `y` if it has none, and `t` if they are written as a tuple.
+  mutating func paramsEnd(wrapped: Bool, count: Int) {
+    if count == 0 { append(UInt8(ascii: "y")) }
+    if wrapped { append(UInt8(ascii: "t")) }
+  }
+
+  /// The attributes of a function that are first: that it is async (`Ya`) and that it is sendable (`Yb`).
+  mutating func functionAttributes1(_ flags: Int) {
+    if flags & 8 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "a")) }
+    if flags & 16 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "b")) }
+  }
+
+  /// The attributes of a function that are after the type that it throws: that it throws (`K`, and `YK` after the type
+  /// if it is typed), and how it is differentiable.
+  mutating func functionAttributes2(_ flags: Int) {
+    switch (flags >> 6) & 3 {
+      case 1: append(UInt8(ascii: "K"))
+      case 2: append(UInt8(ascii: "Y")); append(UInt8(ascii: "K"))
+      default: break
+    }
+    let kinds: [UInt8] = [0, UInt8(ascii: "f"), UInt8(ascii: "r"), UInt8(ascii: "d"), UInt8(ascii: "l")]
+    let differentiable = (flags >> 8) & 7
+    if differentiable >= 1 && differentiable <= 4 {
+      append(UInt8(ascii: "Y"))
+      append(UInt8(ascii: "j"))
+      append(kinds[differentiable])
+    }
+  }
+
+  /// The end of a function type: how it is isolated, whether its result is sending, and its kind, and then it is made of the
+  /// result, the parameters, and the type that it throws and its global actor if it has them, which are the last values.
+  mutating func functionEnd(flags: Int, parameterCount: Int) {
+    switch (flags >> 11) & 3 {
+      case 1: append(UInt8(ascii: "Y")); append(UInt8(ascii: "A"))
+      case 2: append(UInt8(ascii: "Y")); append(UInt8(ascii: "C"))
+      case 3: append(UInt8(ascii: "Y")); append(UInt8(ascii: "c"))
+      default: break
+    }
+    if flags & 32 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "T")) }
+    switch flags & 7 {
+      case 0: append(UInt8(ascii: "c"))
+      case 1: append(UInt8(ascii: "X")); append(UInt8(ascii: "E"))
+      case 2: append(UInt8(ascii: "X")); append(UInt8(ascii: "B"))
+      case 3: append(UInt8(ascii: "X")); append(UInt8(ascii: "C"))
+      case 4: append(UInt8(ascii: "X")); append(UInt8(ascii: "f"))
+      case 5: append(UInt8(ascii: "X")); append(UInt8(ascii: "O"))
+      case 6: append(UInt8(ascii: "X")); append(UInt8(ascii: "O")); append(UInt8(ascii: "o"))
+      default: failed = true; return
+    }
+    let total = 1 + parameterCount + (((flags >> 6) & 3) == 2 ? 1 : 0) + (((flags >> 11) & 3) == 3 ? 1 : 0)
+    guard frameCount >= total, total <= 9 else { failed = true; return }
+    let before = frames[frameCount - total].before
+    let id = consOfFrames(Int32(11 | (flags << 8)), frameCount - total, total)
+    frameCount -= total
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A generic type that is in other types: the base, and then the arguments of each level, which are the last values: `y`
+  /// was written before them, and `_` between the levels, and `G` is written after.
+  mutating func nested(counts: [Int]) {
+    var total = 0
+    for count in counts { total += count }
+    guard total >= 0, total <= 8, counts.count <= 5, frameCount >= total + 1 else { failed = true; return }
+    var packed = 0
+    for (index, count) in counts.enumerated() {
+      guard count <= 15 else { failed = true; return }
+      packed |= count << (4 * index)
+    }
+    let base = frames[frameCount - total - 1]
+    let before = base.before
+    guard base.flags & 2 == 0 else { failed = true; return }
+    let id = consOfFrames(Int32(5 | (counts.count << 4) | (packed << 8)), frameCount - total - 1, total + 1)
+    frameCount -= total + 1
+    append(UInt8(ascii: "G"))
+    substitute(id: id, before: before)
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// An existential metatype: its instance, which is the last value, and `Xp`.
+  mutating func existentialMetatype() {
+    guard frameCount >= 1 else { failed = true; return }
+    let instance = frames[frameCount - 1]
+    frameCount -= 1
+    let id = cons(8, Int32(instance.id), count: 2)
+    append(UInt8(ascii: "X"))
+    append(UInt8(ascii: "p"))
+    push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A pack: its elements, which are the last values, with `_` after the first, or `y` for none, and `QP`.
+  mutating func pack(count: Int) {
+    guard frameCount >= count, count <= 8 else { failed = true; return }
+    var before = state()
+    if count > 0 { before = frames[frameCount - count].before }
+    let id = count > 0 ? consOfFrames(12, frameCount - count, count) : cons(12, count: 1)
+    if count == 0 { append(UInt8(ascii: "y")) }
+    append(UInt8(ascii: "Q"))
+    append(UInt8(ascii: "P"))
+    frameCount -= count
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A number as the argument of a generic type: `$` and its index, or `$n` and the index of what it is without its sign.
+  mutating func integer(_ value: Int) {
+    let before = state()
+    append(UInt8(ascii: "$"))
+    if value < 0 { append(UInt8(ascii: "n")) }
+    appendIndex(value < 0 ? -value : value)
+    let low = Int32(truncatingIfNeeded: value)
+    let high = Int32(truncatingIfNeeded: value >> 32)
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: cons(13, low, high, count: 3)), flags: 0))
+  }
+
   // MARK: Reading
 
   /// The next word of the operations, or nothing at the end.
@@ -739,6 +877,43 @@ private struct StreamWriter: ~Copyable {
           // A protocol that is a type, or one that is a related entity, is left to the other
           guard let style = next(), style == 0, let name = readName() else { return false }
           protocolType(name: name)
+        case 5:
+          guard let levelCount = next(), levelCount <= 5 else { return false }
+          var counts: [Int] = []
+          for _ in 0..<Int(levelCount) {
+            guard let count = next() else { return false }
+            counts.append(Int(count))
+          }
+          nested(counts: counts)
+        case 8:
+          existentialMetatype()
+        case 12:
+          guard let elementCount = next() else { return false }
+          pack(count: Int(elementCount))
+        case 13:
+          guard let value = next() else { return false }
+          integer(Int(bitPattern: value))
+        case 14:
+          guard let magnitude = next() else { return false }
+          integer(-Int(bitPattern: magnitude))
+        case 22:
+          emptyResult()
+        case 23:
+          guard let bits = next() else { return false }
+          parameterModifiers(Int(bits))
+        case 24:
+          guard let wrapped = next(), let parameterCount = next() else { return false }
+          paramsEnd(wrapped: wrapped != 0, count: Int(parameterCount))
+        case 25:
+          guard let flags = next() else { return false }
+          functionAttributes1(Int(flags))
+        case 26:
+          guard let flags = next() else { return false }
+          functionAttributes2(Int(flags))
+        case 11:
+          guard let flags = next(), let parameterCount = next() else { return false }
+          for _ in 0..<Int(parameterCount) { guard next() != nil else { return false } }
+          functionEnd(flags: Int(flags), parameterCount: Int(parameterCount))
         case 3:
           extensionContext()
         case 9:

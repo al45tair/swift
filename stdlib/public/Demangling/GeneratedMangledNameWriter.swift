@@ -64,6 +64,12 @@ private enum Operation: UInt {
   /// The places where a writer that works as the operations come writes `y` and `_`, which this has no use for
   case boundBegin = 20
   case tupleSeparator = 21
+  /// The result of a function that is `()`, which has the text `y`, and the parts of a function in the order of its text
+  case emptyResult = 22
+  case parameterModifiers = 23
+  case paramsEnd = 24
+  case functionAttributes1 = 25
+  case functionAttributes2 = 26
 }
 
 /// What a builtin type is, for `Operation.builtin`
@@ -224,7 +230,7 @@ private struct Decoder {
           if isolation == 3 { guard let found = pop() else { return nil }; actor = found }
           var thrown: Int? = nil
           if throwsKind == 2 { guard let found = pop() else { return nil }; thrown = found }
-          guard let result = pop(), let types = popMany(Int(count)) else { return nil }
+          guard let types = popMany(Int(count)), let result = pop() else { return nil }
           var parameters: [_Demangler.WriterValue] = []
           for (type, bits) in zip(types, parameterFlags) {
             let convention: _Demangler.WriterTag? = [nil, .inout, .shared, .owned][Int((bits >> 1) & 3)]
@@ -304,6 +310,12 @@ private struct Decoder {
           make(.dependentMember, [.value(base), member])
         case .boundBegin, .tupleSeparator:
           break
+        case .emptyResult:
+          make(.tuple, [.list([])])
+        case .parameterModifiers, .functionAttributes1, .functionAttributes2:
+          guard next() != nil else { return nil }
+        case .paramsEnd:
+          guard next() != nil, next() != nil else { return nil }
         case .constrainedExistential:
           guard let count = next(), let pairs = popMany(Int(count) * 2), let base = pop() else { return nil }
           var requirements: [_Demangler.WriterValue] = []

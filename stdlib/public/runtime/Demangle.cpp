@@ -1032,7 +1032,11 @@ enum GeneratedOperation : uintptr_t {
   // Where the text of a generic type has `y`, after its base and before its arguments, and where a tuple has `_`,
   // after its first element: the text that comes before is complete, as the writer that works as the operations
   // come needs, and the one that makes a tree of them doesn't use them
-  OpBoundBegin, OpTupleSeparator
+  OpBoundBegin, OpTupleSeparator,
+  // The parts of a function type, in the order that its text has them: the result as `y` if it is `()`; the modifiers
+  // that follow a parameter's type; the end of the parameters, which is `y` for none and `t` if they are written as a tuple;
+  // and the two places in the attributes where the type that is thrown and the global actor come between them
+  OpEmptyResult, OpParameterModifiers, OpParamsEnd, OpFunctionAttributes1, OpFunctionAttributes2
 };
 
 // What a builtin type is, for `OpBuiltin`, in the same order as in the Swift file
@@ -1141,10 +1145,10 @@ struct GeneratedReplay {
     ops.push_back(number);
   }
 
-  /// A parameter of a function: its flags, and then its type is made
-  void parameter(NodePointer node, bool variadic, llvm::SmallVectorImpl<uintptr_t> &flags) {
+  /// The flags of a parameter of a function from what its type is wrapped in, and the type that is inside.
+  NodePointer peelParameter(NodePointer node, bool variadic, uintptr_t &bits) {
     // bit 0 no derivative, 1-2 convention (inout, shared, owned), 3 isolated, 4 sending, 5 variadic
-    uintptr_t bits = variadic ? 1 << 5 : 0;
+    bits = variadic ? 1 << 5 : 0;
     for (;;) {
       auto kind = node->getKind();
       if (kind == Node::Kind::Type && node->getNumChildren() == 1) {
@@ -1165,12 +1169,60 @@ struct GeneratedReplay {
         bits |= 1;
       else
         break;
-      if (node->getNumChildren() != 1)
-        return void(ok = false);
+      if (node->getNumChildren() != 1) {
+        ok = false;
+        break;
+      }
       node = node->getFirstChild();
     }
-    flags.push_back(bits);
-    replay(node);
+    return node;
+  }
+
+  /// The operations for a function type, in the order that its text has its parts: the result, the parameters (each with
+  /// what follows its type, and `_` after the first if they are written as a tuple), the attributes, with the type that is
+  /// thrown and the global actor between them, and the end.  What makes the operations of a type is given.
+  template <typename Result, typename Parameter, typename Thrown, typename Actor>
+  void functionOps(uintptr_t flags, llvm::ArrayRef<uintptr_t> parameterFlags, bool wrapped,
+                   Result emitResult, Parameter emitParameter, Thrown emitThrown, Actor emitActor) {
+    emitResult();
+    unsigned count = parameterFlags.size();
+    for (unsigned i = 0; i < count && ok; ++i) {
+      emitParameter(i);
+      if (parameterFlags[i]) {
+        ops.push_back(OpParameterModifiers);
+        ops.push_back(parameterFlags[i]);
+      }
+      if (i == 0 && wrapped)
+        ops.push_back(OpTupleSeparator);
+    }
+    ops.push_back(OpParamsEnd);
+    ops.push_back(wrapped);
+    ops.push_back(count);
+    ops.push_back(OpFunctionAttributes1);
+    ops.push_back(flags);
+    if (((flags >> 6) & 3) == 2)
+      emitThrown();
+    ops.push_back(OpFunctionAttributes2);
+    ops.push_back(flags);
+    if (((flags >> 11) & 3) == 3)
+      emitActor();
+    if (!ok)
+      return;
+    ops.push_back(OpFunction);
+    ops.push_back(flags);
+    ops.push_back(count);
+    for (auto bits : parameterFlags)
+      ops.push_back(bits);
+  }
+
+  /// Whether the parameters of a function are written as a tuple: there are several, or the one is variadic or is a
+  /// tuple that has nothing written after it
+  static bool parametersAreATuple(llvm::ArrayRef<uintptr_t> parameterFlags, bool firstIsATuple) {
+    if (parameterFlags.size() >= 2)
+      return true;
+    if (parameterFlags.size() == 1)
+      return (parameterFlags[0] & (1 << 5)) || (!(parameterFlags[0] & 31) && firstIsATuple);
+    return false;
   }
 
   /// A function type: the types of the parameters, the result, the type that it throws if it is
@@ -1226,6 +1278,7 @@ struct GeneratedReplay {
       return void(ok = false);
 
     // The parameters are the elements of a tuple, or a single parameter that isn't a tuple
+    llvm::SmallVector<NodePointer, 8> parameterTypes;
     llvm::SmallVector<uintptr_t, 8> parameterFlags;
     NodePointer inner = arguments->getFirstChild();
     while (inner->getKind() == Node::Kind::Type && inner->getNumChildren() == 1)
@@ -1237,37 +1290,42 @@ struct GeneratedReplay {
         bool variadic = element->getFirstChild()->getKind() == Node::Kind::VariadicMarker;
         if (element->getNumChildren() != (variadic ? 2 : 1))
           return void(ok = false);
-        parameter(element->getLastChild(), variadic, parameterFlags);
+        uintptr_t bits;
+        parameterTypes.push_back(peelParameter(element->getLastChild(), variadic, bits));
+        parameterFlags.push_back(bits);
       }
     } else {
-      parameter(inner, false, parameterFlags);
+      uintptr_t bits;
+      parameterTypes.push_back(peelParameter(inner, false, bits));
+      parameterFlags.push_back(bits);
     }
-    replay(result->getFirstChild());
-    if (thrown)
-      replay(thrown);
-    if (actor)
-      replay(actor);
-    ops.push_back(OpFunction);
-    ops.push_back(flags);
-    ops.push_back(parameterFlags.size());
-    for (auto bits : parameterFlags)
-      ops.push_back(bits);
+    if (!ok)
+      return;
+    auto resultType = unwrapType(result->getFirstChild());
+    bool wrapped = parametersAreATuple(
+        parameterFlags, !parameterTypes.empty() && parameterTypes[0]->getKind() == Node::Kind::Tuple);
+    functionOps(
+        flags, parameterFlags, wrapped,
+        [&] {
+          if (resultType->getKind() == Node::Kind::Tuple && resultType->getNumChildren() == 0)
+            ops.push_back(OpEmptyResult);
+          else
+            replay(result->getFirstChild());
+        },
+        [&](unsigned i) { replay(parameterTypes[i]); }, [&] { replay(thrown); }, [&] { replay(actor); });
   }
 
-  /// Skips the `Type` nodes that have one child, and returns the node under them.
   static NodePointer unwrapType(NodePointer node) {
     while (node->getKind() == Node::Kind::Type && node->getNumChildren() == 1)
       node = node->getFirstChild();
     return node;
   }
 
-  /// Whether a node kind is one of the bound generic nominal types.
   static bool isBoundGeneric(Node::Kind kind) {
     return kind == Node::Kind::BoundGenericStructure || kind == Node::Kind::BoundGenericClass ||
            kind == Node::Kind::BoundGenericEnum || kind == Node::Kind::BoundGenericOtherNominalType;
   }
 
-  /// Whether a node kind is a nominal type, a type alias or a protocol, without generic arguments.
   static bool isNominal(Node::Kind kind) {
     return kind == Node::Kind::Structure || kind == Node::Kind::Class || kind == Node::Kind::Enum ||
            kind == Node::Kind::OtherNominalType || kind == Node::Kind::TypeAlias ||
@@ -1318,11 +1376,18 @@ struct GeneratedReplay {
     unbound = false;
     if (!ok)
       return;
-    if (groups.size() == 1)
-      ops.push_back(OpBoundBegin);
-    for (auto group : groups)
+    // `y`, and the arguments of each level with `_` between the levels
+    ops.push_back(OpBoundBegin);
+    bool firstGroup = true;
+    for (auto group : groups) {
+      if (!firstGroup)
+        ops.push_back(OpTupleSeparator);
+      firstGroup = false;
       if (group)
         typeList(group);
+    }
+    if (!ok)
+      return;
     if (groups.size() == 1) {
       ops.push_back(OpBound);
       ops.push_back(groups[0]->getNumChildren());
@@ -1334,7 +1399,6 @@ struct GeneratedReplay {
       ops.push_back(group ? group->getNumChildren() : 0);
   }
 
-  /// Replays each type in a `TypeList` node, and fails if the node is not one.
   void typeList(NodePointer list) {
     if (list->getKind() != Node::Kind::TypeList)
       ok = false;
@@ -1491,12 +1555,18 @@ struct GeneratedReplay {
     case Node::Kind::CalledOnceFunctionType:
     case Node::Kind::CalledAtMostOnceFunctionType:
       return function(node);
-    case Node::Kind::Pack:
-      for (auto child : *node)
+    case Node::Kind::Pack: {
+      bool first = true;
+      for (auto child : *node) {
         replay(child);
+        if (first)
+          ops.push_back(OpTupleSeparator);
+        first = false;
+      }
       ops.push_back(OpPack);
       ops.push_back(node->getNumChildren());
       return;
+    }
     case Node::Kind::Integer:
       ops.push_back(OpInteger);
       ops.push_back(node->getIndex());
@@ -1703,11 +1773,15 @@ struct GeneratedWalker : GeneratedReplay {
     }
     if (!specialized || groups.empty())
       return;
-    // The arguments, which are made after the type, for each of its levels
-    if (groups.size() == 1)
-      ops.push_back(OpBoundBegin);
-    for (auto argument : arguments)
-      walkArgument(argument, context);
+    // The arguments, which are made after the type, for each of its levels, with `_` between the levels
+    ops.push_back(OpBoundBegin);
+    size_t next = 0;
+    for (size_t level = 0; level < groups.size(); ++level) {
+      if (level > 0)
+        ops.push_back(OpTupleSeparator);
+      for (unsigned i = 0; i < groups[level] && ok; ++i)
+        walkArgument(arguments[next++], context);
+    }
     if (!ok)
       return;
     if (groups.size() == 1) {
@@ -1739,8 +1813,12 @@ struct GeneratedWalker : GeneratedReplay {
       MetadataPackPointer pack(argument.getMetadataPack());
       size_t count = reinterpret_cast<size_t>(shapeCounts[packDescriptor.ShapeClass]);
       (void)packHeader;
-      for (size_t i = 0; i < count; ++i)
+      for (size_t i = 0; i < count; ++i) {
         walk(pack.getElements()[i]);
+        // The `_` after the first element of a list
+        if (i == 0)
+          ops.push_back(OpTupleSeparator);
+      }
       ops.push_back(OpPack);
       ops.push_back(count);
       ++packIndex;
@@ -1993,9 +2071,7 @@ struct GeneratedWalker : GeneratedReplay {
       if (parameterFlag.isVariadic())
         bits |= 1 << 5;
       parameterFlags.push_back(bits);
-      walk(function->getParameter(i));
     }
-    walk(function->ResultType);
     if (function->getExtendedFlags().hasSendingResult())
       flags |= 1 << 5;
     const Metadata *thrown = nullptr, *actor = nullptr;
@@ -2026,17 +2102,21 @@ struct GeneratedWalker : GeneratedReplay {
       flags |= 1 << 4;
     if (function->isAsync())
       flags |= 1 << 3;
-    if (thrown)
-      walk(thrown);
-    if (actor)
-      walk(actor);
-    if (!ok)
-      return;
-    ops.push_back(OpFunction);
-    ops.push_back(flags);
-    ops.push_back(parameterFlags.size());
-    for (auto bits : parameterFlags)
-      ops.push_back(bits);
+    auto result = function->ResultType;
+    bool emptyResult = result->getKind() == MetadataKind::Tuple &&
+                       static_cast<const TupleTypeMetadata *>(result)->NumElements == 0;
+    bool wrapped = parametersAreATuple(
+        parameterFlags,
+        function->getNumParameters() >= 1 && function->getParameter(0)->getKind() == MetadataKind::Tuple);
+    functionOps(
+        flags, parameterFlags, wrapped,
+        [&] {
+          if (emptyResult)
+            ops.push_back(OpEmptyResult);
+          else
+            walk(result);
+        },
+        [&](unsigned i) { walk(function->getParameter(i)); }, [&] { walk(thrown); }, [&] { walk(actor); });
   }
 };
 } // namespace
