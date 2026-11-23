@@ -26,54 +26,72 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 }
 @available(SwiftStdlib 6.4, *)
 extension _Demangler {
+  /// How much room the machine is given for a name that needed more than the three sizes on the stack:
+  /// what a name of that length needs, from what the names of the SDK need, with room to spare, times
+  /// `scale`.  It is on the stack if each part is no more than the 1,024 bytes that
+  /// `withUnsafeTemporaryAllocation` keeps there, and allocated if not.
+  struct Room {
+    let stack: Int
+    let table: Int
+    let items: Int
+    let scratch: Int
+    let nodes: Int
+    let kids: Int
+    let chunks: Int
+    let bytes: Int
+    let raw: Int
+    let values: Int
+    let valueScratch: Int
+
+    init(nameLength n: Int, scale: Int) {
+      stack = scale * (8 + n / 8)
+      table = scale * (10 + n / 6)
+      items = scale * (10 + n / 10)
+      scratch = scale * 6
+      nodes = scale * (16 + n / 6)
+      kids = scale * (8 + n / 6)
+      // Three numbers for each chunk, and two more
+      chunks = 3 * scale * (6 + n / 10) + 2
+      bytes = scale * (8 + n * 3 / 2)
+      raw = scale * 24
+      values = scale * (12 + n / 8)
+      valueScratch = scale * 4
+    }
+  }
+
   /// Makes the type that a mangled name says, with a builder.
   ///
   /// `name` is a type as it is in metadata: it doesn't start with `$s`.  It is a copy
   /// of bytes that are in `memory`, and `base` is the address in `memory` of its first
   /// byte, which is what its symbolic references are relative to; without it they are
-  /// an error.  The stack and the tables are kept on the stack, which is enough for
-  /// nearly every name; a name that needs more is read again with memory that is
-  /// allocated.
+  /// an error.  The machine is given room on the stack, in one of three sizes by the length
+  /// of the name, so that a nested lookup takes only as much of the stack as that.  It is
+  /// enough for nearly every name: a name that needs more is read again with room that is made
+  /// to fit, and then with room that is allocated.
   static func demangleType<Builder: TypeBuilder, Memory: DemanglerMemory>(
     _ name: Span<UInt8>,
     at base: Memory.Address?,
     memory: Memory,
     builder: inout Builder
   ) throws(DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
-    var rawStorage = InlineArray<128, UInt64>(uninitialized: ())
-    var stackStorage = InlineArray<32, Entry>(uninitialized: ())
-    var tableStorage = InlineArray<32, Entry>(uninitialized: ())
-    var itemsStorage = InlineArray<32, Entry>(uninitialized: ())
-    var scratchStorage = InlineArray<32, Entry>(uninitialized: ())
-    var nodeStorage = InlineArray<128, Node>(uninitialized: ())
-    var kidStorage = InlineArray<256, Int32>(uninitialized: ())
-    var chunkStorage = InlineArray<96, Int32>(uninitialized: ())
-    var wordStorage = InlineArray<52, Int32>(uninitialized: ())
-    var byteStorage = InlineArray<256, UInt8>(uninitialized: ())
     do {
-      // The values are made in place, as `InlineArray` would copy them out of a buffer.  Each room is at
-      // most 1,024 bytes, which is the most that `withUnsafeTemporaryAllocation` keeps on the stack: a
-      // name that has more values is read again with more room
-      let roomForValues = max(16, 1024 / MemoryLayout<Builder.Value>.stride)
-      return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (values) throws(DemangleError) in
-        try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: roomForValues) { (valueScratch) throws(DemangleError) in
-          try withUnsafeMutablePointer(to: &rawStorage) { (rawPointer) throws(DemangleError) in
-            // The builder is worked on where it is, so that it isn't copied in and out
-            try withUnsafeMutablePointer(to: &builder) { (builderPointer) throws(DemangleError) in
-              unsafe try attempt(
-                name, base: base, memory: memory, builder: builderPointer,
-                values: values, valueScratch: valueScratch,
-                rawScratch: UnsafeMutableBufferPointer(
-                  start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: 128),
-                stack: stackStorage.mutableSpan, table: tableStorage.mutableSpan,
-                items: itemsStorage.mutableSpan, scratch: scratchStorage.mutableSpan,
-                nodes: nodeStorage.mutableSpan, kids: kidStorage.mutableSpan,
-                chunks: chunkStorage.mutableSpan, words: wordStorage.mutableSpan,
-                bytes: byteStorage.mutableSpan)
-            }
-          }
-        }
+      if name.count <= 48 {
+        return try demangleSmall(name, base: base, memory: memory, builder: &builder)
+      } else if name.count <= 100 {
+        return try demangleMedium(name, base: base, memory: memory, builder: &builder)
+      } else if name.count <= 200 {
+        return try demangleLarge(name, base: base, memory: memory, builder: &builder)
       }
+    } catch {
+      switch error {
+        case .stackFull, .tableFull, .listsFull, .nodesFull:
+          break
+        default:
+          throw error
+      }
+    }
+    do {
+      return try demangleScaled(name, base: base, memory: memory, builder: &builder, scale: 8)
     } catch {
       switch error {
         case .stackFull, .tableFull, .listsFull, .nodesFull:
@@ -83,7 +101,156 @@ extension _Demangler {
       }
     }
   }
+}
 
+// The three sizes of room.  What the names of the SDK need is under half of these (the most for a name
+// of 100 bytes is 6 entries of the stack, 18 of the table, 21 nodes and 137 bytes of text).  Each is
+// in a function of its own, so that the frame of a lookup has only the room that its name asks for.
+
+@inline(never)
+@available(SwiftStdlib 6.4, *)
+private func demangleSmall<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
+  _ name: Span<UInt8>, base: Memory.Address?, memory: Memory, builder: inout Builder
+) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  var stack = InlineArray<10, _Demangler.Entry>(uninitialized: ())
+  var table = InlineArray<16, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<12, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<8, _Demangler.Entry>(uninitialized: ())
+  var nodes = InlineArray<24, _Demangler.Node>(uninitialized: ())
+  var kids = InlineArray<16, Int32>(uninitialized: ())
+  var chunks = InlineArray<26, Int32>(uninitialized: ())
+  var words = InlineArray<52, Int32>(uninitialized: ())
+  var bytes = InlineArray<96, UInt8>(uninitialized: ())
+  var raw = InlineArray<16, UInt64>(uninitialized: ())
+  return try demangleWithRoom(
+    name, base: base, memory: memory, builder: &builder, values: 16, raw: &raw,
+    stack: &stack, table: &table, items: &items, scratch: &scratch,
+    nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
+}
+
+@inline(never)
+@available(SwiftStdlib 6.4, *)
+private func demangleMedium<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
+  _ name: Span<UInt8>, base: Memory.Address?, memory: Memory, builder: inout Builder
+) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  var stack = InlineArray<10, _Demangler.Entry>(uninitialized: ())
+  var table = InlineArray<24, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<16, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<8, _Demangler.Entry>(uninitialized: ())
+  var nodes = InlineArray<32, _Demangler.Node>(uninitialized: ())
+  var kids = InlineArray<24, Int32>(uninitialized: ())
+  var chunks = InlineArray<32, Int32>(uninitialized: ())
+  var words = InlineArray<52, Int32>(uninitialized: ())
+  var bytes = InlineArray<176, UInt8>(uninitialized: ())
+  var raw = InlineArray<24, UInt64>(uninitialized: ())
+  return try demangleWithRoom(
+    name, base: base, memory: memory, builder: &builder, values: 24, raw: &raw,
+    stack: &stack, table: &table, items: &items, scratch: &scratch,
+    nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
+}
+
+@inline(never)
+@available(SwiftStdlib 6.4, *)
+private func demangleLarge<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
+  _ name: Span<UInt8>, base: Memory.Address?, memory: Memory, builder: inout Builder
+) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  var stack = InlineArray<12, _Demangler.Entry>(uninitialized: ())
+  var table = InlineArray<36, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<20, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<8, _Demangler.Entry>(uninitialized: ())
+  var nodes = InlineArray<48, _Demangler.Node>(uninitialized: ())
+  var kids = InlineArray<40, Int32>(uninitialized: ())
+  var chunks = InlineArray<50, Int32>(uninitialized: ())
+  var words = InlineArray<52, Int32>(uninitialized: ())
+  var bytes = InlineArray<320, UInt8>(uninitialized: ())
+  var raw = InlineArray<24, UInt64>(uninitialized: ())
+  return try demangleWithRoom(
+    name, base: base, memory: memory, builder: &builder, values: 40, raw: &raw,
+    stack: &stack, table: &table, items: &items, scratch: &scratch,
+    nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
+}
+
+/// A go at a name with room that is given, and room for `values` values, which is on the stack
+@inline(never)
+@available(SwiftStdlib 6.4, *)
+private func demangleWithRoom<
+  Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory,
+  let stackCount: Int, let tableCount: Int, let itemsCount: Int, let scratchCount: Int, let nodeCount: Int,
+  let kidCount: Int, let chunkCount: Int, let wordCount: Int, let byteCount: Int, let rawCount: Int
+>(
+  _ name: Span<UInt8>,
+  base: Memory.Address?,
+  memory: Memory,
+  builder: inout Builder,
+  values valueCount: Int,
+  raw: inout InlineArray<rawCount, UInt64>,
+  stack: inout InlineArray<stackCount, _Demangler.Entry>,
+  table: inout InlineArray<tableCount, _Demangler.Entry>,
+  items: inout InlineArray<itemsCount, _Demangler.Entry>,
+  scratch: inout InlineArray<scratchCount, _Demangler.Entry>,
+  nodes: inout InlineArray<nodeCount, _Demangler.Node>,
+  kids: inout InlineArray<kidCount, Int32>,
+  chunks: inout InlineArray<chunkCount, Int32>,
+  words: inout InlineArray<wordCount, Int32>,
+  bytes: inout InlineArray<byteCount, UInt8>
+) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  // The values are made in place, as `InlineArray` would copy them out of a buffer
+  return try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: valueCount) { (values) throws(_Demangler.DemangleError) in
+    try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: 4) { (valueScratch) throws(_Demangler.DemangleError) in
+      try withUnsafeMutablePointer(to: &raw) { (rawPointer) throws(_Demangler.DemangleError) in
+        // The builder is worked on where it is, so that it isn't copied in and out
+        try withUnsafeMutablePointer(to: &builder) { (builderPointer) throws(_Demangler.DemangleError) in
+          unsafe try attempt(
+            name, base: base, memory: memory, builder: builderPointer,
+            values: values, valueScratch: valueScratch,
+            rawScratch: UnsafeMutableBufferPointer(
+              start: UnsafeMutableRawPointer(rawPointer).assumingMemoryBound(to: UInt64.self), count: rawCount),
+            stack: stack.mutableSpan, table: table.mutableSpan,
+            items: items.mutableSpan, scratch: scratch.mutableSpan,
+            nodes: nodes.mutableSpan, kids: kids.mutableSpan,
+            chunks: chunks.mutableSpan, words: words.mutableSpan, bytes: bytes.mutableSpan)
+        }
+      }
+    }
+  }
+}
+
+/// A go at a name with the room that `Room` says for a scale
+@available(SwiftStdlib 6.4, *)
+private func demangleScaled<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
+  _ name: Span<UInt8>,
+  base: Memory.Address?,
+  memory: Memory,
+  builder: inout Builder,
+  scale: Int
+) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  let room = _Demangler.Room(nameLength: name.count, scale: scale)
+  var wordStorage = InlineArray<52, Int32>(uninitialized: ())
+  return try withUnsafeTemporaryAllocation(of: _Demangler.Entry.self, capacity: room.stack) { (stack) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: _Demangler.Entry.self, capacity: room.table) { (table) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: _Demangler.Entry.self, capacity: room.items) { (items) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: _Demangler.Entry.self, capacity: room.scratch) { (scratch) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: _Demangler.Node.self, capacity: room.nodes) { (nodes) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: Int32.self, capacity: room.kids) { (kids) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: Int32.self, capacity: room.chunks) { (chunks) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: UInt8.self, capacity: room.bytes) { (bytes) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: UInt64.self, capacity: room.raw) { (raw) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: room.values) { (values) throws(_Demangler.DemangleError) in
+  try withUnsafeTemporaryAllocation(of: Builder.Value.self, capacity: room.valueScratch) { (valueScratch) throws(_Demangler.DemangleError) in
+  // The builder is worked on where it is, so that it isn't copied in and out
+  try withUnsafeMutablePointer(to: &builder) { (builderPointer) throws(_Demangler.DemangleError) in
+    unsafe try attempt(
+      name, base: base, memory: memory, builder: builderPointer,
+      values: values, valueScratch: valueScratch, rawScratch: raw,
+      stack: stack.mutableSpan, table: table.mutableSpan,
+      items: items.mutableSpan, scratch: scratch.mutableSpan,
+      nodes: nodes.mutableSpan, kids: kids.mutableSpan,
+      chunks: chunks.mutableSpan, words: wordStorage.mutableSpan,
+      bytes: bytes.mutableSpan)
+  }}}}}}}}}}}}
+}
+@available(SwiftStdlib 6.4, *)
+extension _Demangler {
   /// Makes the type that a mangled name says, with a builder.
   ///
   /// Nothing is read from memory, so a symbolic reference in `name` is an error.
