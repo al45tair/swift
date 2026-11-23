@@ -19,6 +19,10 @@
 // It knows a part of what `GeneratedMangledNameWriter.swift` does: modules, types and aliases, generic types,
 // metatypes and tuples.  It says it can't (`-1`) for anything else, which is left to that.
 
+/// The text that the grammar says, which is generated.
+@available(SwiftStdlib 6.4, *)
+private typealias StreamText = _Demangler.StreamText
+
 /// How much room the writer has, in bytes, for the output, and what each part of the rest has.
 private let outputCapacity = 768
 private let frameCapacity = 64
@@ -186,6 +190,11 @@ private struct StreamWriter: ~Copyable {
     outCount += 1
   }
 
+  /// Adds the bytes of some text that the grammar says.
+  mutating func append(_ text: StaticString) {
+    for index in 0..<text.utf8CodeUnitCount { append(unsafe text.utf8Start[index]) }
+  }
+
   /// Writes the digits of a non-negative number.
   mutating func appendNumber(_ number: Int) {
     if number >= 10 { appendNumber(number / 10) }
@@ -308,10 +317,10 @@ private struct StreamWriter: ~Copyable {
     nameOffsets[nameCount] = Int32(nameByteCount)
     nameLengths[nameCount] = Int32(length)
     nameKinds[nameCount] = Int8(
-      isBytes(nameByteCount, length, "Swift") ? 1
-        : isBytes(nameByteCount, length, "__C_Synthesized") ? 2
-        : isBytes(nameByteCount, length, "__C") ? 3
-        : isBytes(nameByteCount, length, "Optional") ? 4 : 0)
+      isBytes(nameByteCount, length, StreamText.moduleNameSwift) ? 1
+        : isBytes(nameByteCount, length, StreamText.moduleNameSynthesized) ? 2
+        : isBytes(nameByteCount, length, StreamText.moduleNameC) ? 3
+        : isBytes(nameByteCount, length, StreamText.optionalName) ? 4 : 0)
     nameByteCount += length
     nameCount += 1
     return Int32(nameCount - 1)
@@ -515,14 +524,12 @@ private struct StreamWriter: ~Copyable {
     var flags: Int16 = 0
     switch nameKinds[Int(name)] {
       case 1:
-        append(UInt8(ascii: "s"))
+        append(StreamText.knownModuleSwift)
         flags = 1
       case 2:
-        append(UInt8(ascii: "S"))
-        append(UInt8(ascii: "C"))
+        append(StreamText.knownModuleSynthesized)
       case 3:
-        append(UInt8(ascii: "S"))
-        append(UInt8(ascii: "o"))
+        append(StreamText.knownModuleC)
       default:
         writeIdentifierWithSubstitution(name)
     }
@@ -555,11 +562,11 @@ private struct StreamWriter: ~Copyable {
         if to - from == 1 {
           let letter = standardTypes.letterBytes[from]
           if !tryMerge(letter, standard: true) {
-            append(UInt8(ascii: "S"))
+            append(StreamText.standardPrefixLetters)
             append(letter)
           }
         } else {
-          append(UInt8(ascii: "S"))
+          append(StreamText.standardPrefixLetters)
           for index in from..<to { append(standardTypes.letterBytes[index]) }
         }
         push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
@@ -567,7 +574,7 @@ private struct StreamWriter: ~Copyable {
       }
     }
     writeIdentifierWithSubstitution(name)
-    for index in 0..<letters.utf8CodeUnitCount { append(unsafe letters.utf8Start[index]) }
+    append(letters)
     substitute(id: id, before: before)
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -585,11 +592,10 @@ private struct StreamWriter: ~Copyable {
     if base.flags & 2 != 0 {
       // Optional is its argument and `Sg`
       guard count == 1 else { failed = true; return }
-      append(UInt8(ascii: "S"))
-      append(UInt8(ascii: "g"))
+      append(StreamText.optionalLetters)
     } else {
       // The `y` after the base was written when the arguments began
-      append(UInt8(ascii: "G"))
+      append(StreamText.boundEndLetters)
     }
     substitute(id: id, before: before)
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
@@ -601,7 +607,7 @@ private struct StreamWriter: ~Copyable {
     let instance = frames[frameCount - 1]
     frameCount -= 1
     let id = cons(7, Int32(instance.id), count: 2)
-    append(UInt8(ascii: "m"))
+    append(StreamText.metatypeLetters)
     push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -613,8 +619,8 @@ private struct StreamWriter: ~Copyable {
     if count > 0 { before = frames[frameCount - count].before }
     let id = count > 0 ? consOfFrames(6, frameCount - count, count) : cons(6, count: 1)
     // The `_` after the first element was written when the next began
-    if count == 0 { append(UInt8(ascii: "y")) }
-    append(UInt8(ascii: "t"))
+    if count == 0 { append(StreamText.emptyListLetters) }
+    append(StreamText.tupleLetters)
     frameCount -= count
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -637,11 +643,11 @@ private struct StreamWriter: ~Copyable {
         if to - from == 1 {
           let letter = standardTypes.letterBytes[from]
           if !tryMerge(letter, standard: true) {
-            append(UInt8(ascii: "S"))
+            append(StreamText.standardPrefixLetters)
             append(letter)
           }
         } else {
-          append(UInt8(ascii: "S"))
+          append(StreamText.standardPrefixLetters)
           for index in from..<to { append(standardTypes.letterBytes[index]) }
         }
         push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
@@ -661,16 +667,11 @@ private struct StreamWriter: ~Copyable {
     var before = state()
     if values > 0 { before = frames[frameCount - values].before }
     let id = values > 0 ? consOfFrames(Int32(9 + 100 * kind), frameCount - values, values) : cons(Int32(9 + 100 * kind), count: 1)
-    if count == 0 { append(UInt8(ascii: "y")) }
+    if count == 0 { append(StreamText.emptyListLetters) }
     switch kind {
-      case 0:
-        append(UInt8(ascii: "p"))
-      case 1:
-        append(UInt8(ascii: "X"))
-        append(UInt8(ascii: "l"))
-      default:
-        append(UInt8(ascii: "X"))
-        append(UInt8(ascii: "c"))
+      case 0: append(StreamText.compositionLetters)
+      case 1: append(StreamText.compositionClassBoundLetters)
+      default: append(StreamText.compositionSuperclassLetters)
     }
     frameCount -= values
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
@@ -685,14 +686,14 @@ private struct StreamWriter: ~Copyable {
     guard extended.flags & 2 == 0 else { failed = true; return }
     frameCount -= 2
     let id = cons(3, Int32(extended.id), Int32(module.id), count: 3)
-    append(UInt8(ascii: "E"))
+    append(StreamText.extensionLetters)
     push(Frame(before: extended.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
   /// The result of a function that is `()`, which is `y`, and not `yt` as the type is.
   mutating func emptyResult() {
     let before = state()
-    append(UInt8(ascii: "y"))
+    append(StreamText.emptyListLetters)
     push(Frame(before: before, id: Int16(truncatingIfNeeded: cons(22, count: 1)), flags: 0))
   }
 
@@ -701,45 +702,45 @@ private struct StreamWriter: ~Copyable {
   mutating func parameterModifiers(_ bits: Int) {
     guard frameCount >= 1 else { failed = true; return }
     let parameter = frames[frameCount - 1]
-    if bits & 1 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "k")) }
+    if bits & 1 != 0 { append(StreamText.noDerivativeLetters) }
     switch (bits >> 1) & 3 {
-      case 1: append(UInt8(ascii: "z"))
-      case 2: append(UInt8(ascii: "h"))
-      case 3: append(UInt8(ascii: "n"))
+      case 1: append(StreamText.inoutLetters)
+      case 2: append(StreamText.sharedLetters)
+      case 3: append(StreamText.ownedLetters)
       default: break
     }
-    if bits & 8 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "i")) }
-    if bits & 16 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "u")) }
-    if bits & 32 != 0 { append(UInt8(ascii: "d")) }
+    if bits & 8 != 0 { append(StreamText.isolatedLetters) }
+    if bits & 16 != 0 { append(StreamText.sendingLetters) }
+    if bits & 32 != 0 { append(StreamText.variadicLetters) }
     frames[frameCount - 1].id = Int16(truncatingIfNeeded: cons(23, Int32(bits), Int32(parameter.id), count: 3))
   }
 
   /// The end of the parameters of a function: `y` if it has none, and `t` if they are written as a tuple.
   mutating func paramsEnd(wrapped: Bool, count: Int) {
-    if count == 0 { append(UInt8(ascii: "y")) }
-    if wrapped { append(UInt8(ascii: "t")) }
+    if count == 0 { append(StreamText.emptyListLetters) }
+    if wrapped { append(StreamText.tupleLetters) }
   }
 
   /// The attributes of a function that are first: that it is async (`Ya`) and that it is sendable (`Yb`).
   mutating func functionAttributes1(_ flags: Int) {
-    if flags & 8 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "a")) }
-    if flags & 16 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "b")) }
+    if flags & 8 != 0 { append(StreamText.asyncLetters) }
+    if flags & 16 != 0 { append(StreamText.sendableLetters) }
   }
 
   /// The attributes of a function that are after the type that it throws: that it throws (`K`, and `YK` after the type
   /// if it is typed), and how it is differentiable.
   mutating func functionAttributes2(_ flags: Int) {
     switch (flags >> 6) & 3 {
-      case 1: append(UInt8(ascii: "K"))
-      case 2: append(UInt8(ascii: "Y")); append(UInt8(ascii: "K"))
+      case 1: append(StreamText.throwsLetters)
+      case 2: append(StreamText.typedThrowsLetters)
       default: break
     }
-    let kinds: [UInt8] = [0, UInt8(ascii: "f"), UInt8(ascii: "r"), UInt8(ascii: "d"), UInt8(ascii: "l")]
-    let differentiable = (flags >> 8) & 7
-    if differentiable >= 1 && differentiable <= 4 {
-      append(UInt8(ascii: "Y"))
-      append(UInt8(ascii: "j"))
-      append(kinds[differentiable])
+    switch (flags >> 8) & 7 {
+      case 1: append(StreamText.differentiableForward)
+      case 2: append(StreamText.differentiableReverse)
+      case 3: append(StreamText.differentiableNormal)
+      case 4: append(StreamText.differentiableLinear)
+      default: break
     }
   }
 
@@ -747,20 +748,20 @@ private struct StreamWriter: ~Copyable {
   /// result, the parameters, and the type that it throws and its global actor if it has them, which are the last values.
   mutating func functionEnd(flags: Int, parameterCount: Int) {
     switch (flags >> 11) & 3 {
-      case 1: append(UInt8(ascii: "Y")); append(UInt8(ascii: "A"))
-      case 2: append(UInt8(ascii: "Y")); append(UInt8(ascii: "C"))
-      case 3: append(UInt8(ascii: "Y")); append(UInt8(ascii: "c"))
+      case 1: append(StreamText.isolationAnyLetters)
+      case 2: append(StreamText.isolationNonsendingLetters)
+      case 3: append(StreamText.globalActorLetters)
       default: break
     }
-    if flags & 32 != 0 { append(UInt8(ascii: "Y")); append(UInt8(ascii: "T")) }
+    if flags & 32 != 0 { append(StreamText.sendingResultLetters) }
     switch flags & 7 {
-      case 0: append(UInt8(ascii: "c"))
-      case 1: append(UInt8(ascii: "X")); append(UInt8(ascii: "E"))
-      case 2: append(UInt8(ascii: "X")); append(UInt8(ascii: "B"))
-      case 3: append(UInt8(ascii: "X")); append(UInt8(ascii: "C"))
-      case 4: append(UInt8(ascii: "X")); append(UInt8(ascii: "f"))
-      case 5: append(UInt8(ascii: "X")); append(UInt8(ascii: "O"))
-      case 6: append(UInt8(ascii: "X")); append(UInt8(ascii: "O")); append(UInt8(ascii: "o"))
+      case 0: append(StreamText.functionLetters)
+      case 1: append(StreamText.specialFunctionLetters); append(StreamText.functionKindNoEscape)
+      case 2: append(StreamText.specialFunctionLetters); append(StreamText.functionKindBlock)
+      case 3: append(StreamText.specialFunctionLetters); append(StreamText.functionKindC)
+      case 4: append(StreamText.specialFunctionLetters); append(StreamText.functionKindThin)
+      case 5: append(StreamText.specialFunctionLetters); append(StreamText.functionKindCalledOnce)
+      case 6: append(StreamText.specialFunctionLetters); append(StreamText.functionKindCalledAtMostOnce)
       default: failed = true; return
     }
     let total = 1 + parameterCount + (((flags >> 6) & 3) == 2 ? 1 : 0) + (((flags >> 11) & 3) == 3 ? 1 : 0)
@@ -787,7 +788,7 @@ private struct StreamWriter: ~Copyable {
     guard base.flags & 2 == 0 else { failed = true; return }
     let id = consOfFrames(Int32(5 | (counts.count << 4) | (packed << 8)), frameCount - total - 1, total + 1)
     frameCount -= total + 1
-    append(UInt8(ascii: "G"))
+    append(StreamText.boundEndLetters)
     substitute(id: id, before: before)
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -798,8 +799,7 @@ private struct StreamWriter: ~Copyable {
     let instance = frames[frameCount - 1]
     frameCount -= 1
     let id = cons(8, Int32(instance.id), count: 2)
-    append(UInt8(ascii: "X"))
-    append(UInt8(ascii: "p"))
+    append(StreamText.existentialMetatypeLetters)
     push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -809,9 +809,8 @@ private struct StreamWriter: ~Copyable {
     var before = state()
     if count > 0 { before = frames[frameCount - count].before }
     let id = count > 0 ? consOfFrames(12, frameCount - count, count) : cons(12, count: 1)
-    if count == 0 { append(UInt8(ascii: "y")) }
-    append(UInt8(ascii: "Q"))
-    append(UInt8(ascii: "P"))
+    if count == 0 { append(StreamText.emptyListLetters) }
+    append(StreamText.packLetters)
     frameCount -= count
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -819,8 +818,7 @@ private struct StreamWriter: ~Copyable {
   /// A number as the argument of a generic type: `$` and its index, or `$n` and the index of what it is without its sign.
   mutating func integer(_ value: Int) {
     let before = state()
-    append(UInt8(ascii: "$"))
-    if value < 0 { append(UInt8(ascii: "n")) }
+    append(value < 0 ? StreamText.negativeIntegerLetters : StreamText.integerLetters)
     appendIndex(value < 0 ? -value : value)
     let low = Int32(truncatingIfNeeded: value)
     let high = Int32(truncatingIfNeeded: value >> 32)
@@ -855,24 +853,24 @@ private struct StreamWriter: ~Copyable {
           guard let kind = next(), let style = next(), style == 0, let name = readName() else { return false }
           let letters: StaticString
           switch kind {
-            case 0: letters = "C"
-            case 1: letters = "O"
-            case 2: letters = "V"
-            default: letters = "XY"
+            case 0: letters = StreamText.classLetters
+            case 1: letters = StreamText.enumLetters
+            case 2: letters = StreamText.structureLetters
+            default: letters = StreamText.otherLetters
           }
           declared(kind: Int32(kind), name: name, letters: letters)
         case 10:
           guard let style = next(), style == 0, let name = readName() else { return false }
-          declared(kind: 4, name: name, letters: "a")
+          declared(kind: 4, name: name, letters: StreamText.aliasLetters)
         case 4:
           guard let argumentCount = next() else { return false }
           bound(count: Int(argumentCount))
         case 20:
           // The arguments of a generic type begin: `y`, unless the base is Optional, which has none
           guard frameCount >= 1 else { return false }
-          if frames[frameCount - 1].flags & 2 == 0 { append(UInt8(ascii: "y")) }
+          if frames[frameCount - 1].flags & 2 == 0 { append(StreamText.boundBeginLetters) }
         case 21:
-          append(UInt8(ascii: "_"))
+          append(StreamText.listSeparatorLetters)
         case 2:
           // A protocol that is a type, or one that is a related entity, is left to the other
           guard let style = next(), style == 0, let name = readName() else { return false }
