@@ -115,5 +115,33 @@ extension _Demangler {
     static let boundBeginLetters: StaticString = "y"
     /// At the end of the arguments of a generic type
     static let boundEndLetters: StaticString = "G"
+    /// Whether this is a substitution of what was written before: A type that is declared
+    static let substitutesDeclared = true
+    /// Whether this is a substitution of what was written before: An alias
+    static let substitutesAlias = true
+    /// Whether this is a substitution of what was written before: A protocol
+    static let substitutesProtocol = false
+    /// Whether this is a substitution of what was written before: Optional and its argument
+    static let substitutesOptional = true
+    /// Whether this is a substitution of what was written before: A generic type
+    static let substitutesBound = true
+    /// Whether this is a substitution of what was written before: A metatype
+    static let substitutesMetatype = false
+    /// Whether this is a substitution of what was written before: An existential metatype
+    static let substitutesExistentialMetatype = false
+    /// Whether this is a substitution of what was written before: A tuple
+    static let substitutesTuple = false
+    /// Whether this is a substitution of what was written before: A pack
+    static let substitutesPack = false
+    /// Whether this is a substitution of what was written before: An integer
+    static let substitutesInteger = false
+    /// Whether this is a substitution of what was written before: An extension
+    static let substitutesExtension = false
+    /// Whether this is a substitution of what was written before: A composition of protocols
+    static let substitutesComposition = false
+    /// Whether this is a substitution of what was written before: A function
+    static let substitutesFunction = false
+    /// Whether this is a substitution of what was written before: A function that has a kind
+    static let substitutesSpecialFunction = false
   }
 }

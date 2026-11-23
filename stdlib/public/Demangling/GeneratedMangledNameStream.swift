@@ -575,7 +575,7 @@ private struct StreamWriter: ~Copyable {
     }
     writeIdentifierWithSubstitution(name)
     append(letters)
-    substitute(id: id, before: before)
+    if kind == 4 ? StreamText.substitutesAlias : StreamText.substitutesDeclared { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -593,11 +593,12 @@ private struct StreamWriter: ~Copyable {
       // Optional is its argument and `Sg`
       guard count == 1 else { failed = true; return }
       append(StreamText.optionalLetters)
+      if StreamText.substitutesOptional { substitute(id: id, before: before) }
     } else {
       // The `y` after the base was written when the arguments began
       append(StreamText.boundEndLetters)
+      if StreamText.substitutesBound { substitute(id: id, before: before) }
     }
-    substitute(id: id, before: before)
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -608,6 +609,7 @@ private struct StreamWriter: ~Copyable {
     frameCount -= 1
     let id = cons(7, Int32(instance.id), count: 2)
     append(StreamText.metatypeLetters)
+    if StreamText.substitutesMetatype { substitute(id: id, before: instance.before) }
     push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -622,6 +624,7 @@ private struct StreamWriter: ~Copyable {
     if count == 0 { append(StreamText.emptyListLetters) }
     append(StreamText.tupleLetters)
     frameCount -= count
+    if StreamText.substitutesTuple { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -655,6 +658,7 @@ private struct StreamWriter: ~Copyable {
       }
     }
     writeIdentifierWithSubstitution(name)
+    if StreamText.substitutesProtocol { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -674,6 +678,7 @@ private struct StreamWriter: ~Copyable {
       default: append(StreamText.compositionSuperclassLetters)
     }
     frameCount -= values
+    if StreamText.substitutesComposition { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -687,6 +692,7 @@ private struct StreamWriter: ~Copyable {
     frameCount -= 2
     let id = cons(3, Int32(extended.id), Int32(module.id), count: 3)
     append(StreamText.extensionLetters)
+    if StreamText.substitutesExtension { substitute(id: id, before: extended.before) }
     push(Frame(before: extended.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -769,6 +775,9 @@ private struct StreamWriter: ~Copyable {
     let before = frames[frameCount - total].before
     let id = consOfFrames(Int32(11 | (flags << 8)), frameCount - total, total)
     frameCount -= total
+    if flags & 7 == 0 ? StreamText.substitutesFunction : StreamText.substitutesSpecialFunction {
+      substitute(id: id, before: before)
+    }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -800,6 +809,7 @@ private struct StreamWriter: ~Copyable {
     frameCount -= 1
     let id = cons(8, Int32(instance.id), count: 2)
     append(StreamText.existentialMetatypeLetters)
+    if StreamText.substitutesExistentialMetatype { substitute(id: id, before: instance.before) }
     push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -812,6 +822,7 @@ private struct StreamWriter: ~Copyable {
     if count == 0 { append(StreamText.emptyListLetters) }
     append(StreamText.packLetters)
     frameCount -= count
+    if StreamText.substitutesPack { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
@@ -822,7 +833,9 @@ private struct StreamWriter: ~Copyable {
     appendIndex(value < 0 ? -value : value)
     let low = Int32(truncatingIfNeeded: value)
     let high = Int32(truncatingIfNeeded: value >> 32)
-    push(Frame(before: before, id: Int16(truncatingIfNeeded: cons(13, low, high, count: 3)), flags: 0))
+    let id = cons(13, low, high, count: 3)
+    if StreamText.substitutesInteger { substitute(id: id, before: before) }
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
   // MARK: Reading
