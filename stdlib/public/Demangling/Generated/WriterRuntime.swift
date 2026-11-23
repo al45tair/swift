@@ -116,6 +116,9 @@ extension _Demangler {
     var specificity: Int
     /// With `substitutes $s`, the slot of the value that is the substitution, in place of the production's own
     var substituteSlot: Int?
+    /// The method of the call that the production makes, if its value is one, which a value that is made by
+    /// another one can't be written by
+    var head: WriterMethod?
 
     /// A production of `rule` with the given build, items and flags.
     init(
@@ -128,7 +131,52 @@ extension _Demangler {
       self.items = items
       self.substitutes = substitutes
       self.specificity = specificity
+      if case .pattern(let pattern) = build { self.head = WriterProduction.headMethod(of: pattern) }
     }
+
+    /// The method that a pattern is a call of, or of the call that it binds.
+    private static func headMethod(of pattern: WriterPattern) -> WriterMethod? {
+      switch pattern {
+        case .call(let method, _): return method
+        case .bind(_, let inner): return headMethod(of: inner)
+        default: return nil
+      }
+    }
+  }
+
+  /// What the operands and the slots of a production are bound to, by their numbers: operands are 1 to 9 and
+  /// slots are 100 to 105.  It keeps them in the place that it has, and doesn't allocate.
+  struct Bindings {
+    private var storage = InlineArray<16, WriterValue?>(repeating: nil)
+    /// Which places have a value
+    private var present: UInt32 = 0
+
+    /// Where a number is kept
+    private static func place(_ slot: Int) -> Int {
+      let place = slot >= 100 ? 10 + slot - 100 : slot
+      precondition(place >= 0 && place < 16 && (slot < 100 ? slot < 10 : true), "a number of an operand or a slot that has no place")
+      return place
+    }
+
+    /// What a number is bound to, if anything.
+    subscript(slot: Int) -> WriterValue? {
+      get {
+        let place = Bindings.place(slot)
+        return present & (1 << UInt32(place)) != 0 ? storage[place] : nil
+      }
+      set {
+        let place = Bindings.place(slot)
+        if let newValue {
+          storage[place] = newValue
+          present |= 1 << UInt32(place)
+        } else {
+          present &= ~(1 << UInt32(place))
+        }
+      }
+    }
+
+    /// Forgets what everything is bound to.
+    mutating func reset() { present = 0 }
   }
 
   struct WriterTable: Sendable {
@@ -143,6 +191,9 @@ extension _Demangler {
     var standardTypes: [String: WriterTag]
     /// The same for the second set of known types, which `knownType(.second(...))` makes
     var secondStandardTypes: [String: WriterTag]
+    /// The `head` of each production of each rule, kept apart so that a production that can't write a value is
+    /// passed over without copying it
+    var heads: [[WriterMethod?]]
 
     /// A table made of the given productions, producers and known types.
     init(
@@ -155,6 +206,7 @@ extension _Demangler {
       self.producers = producers
       self.standardTypes = standardTypes
       self.secondStandardTypes = secondStandardTypes
+      self.heads = productions.map { $0.map { $0.head } }
     }
   }
 
@@ -167,7 +219,10 @@ extension _Demangler {
     private(set) var failed = false
     private(set) var problem = ""
 
-    var substitutions: [String] = []
+    /// What was written that a later write can be a substitution of, in the order that they were
+    var substitutions: [Substituted] = []
+    /// The hash of each node, which is 0 for one that hasn't one yet
+    var nodeHashes: [UInt64] = []
     var words: [(start: Int, length: Int)] = []
     // The merging of substitutions that follow each other
     var lastSubstPosition = 0
@@ -179,6 +234,10 @@ extension _Demangler {
     init(nodes: [WriterNode], table: WriterTable) {
       self.nodes = nodes
       self.table = table
+      out.reserveCapacity(128)
+      substitutions.reserveCapacity(16)
+      words.reserveCapacity(8)
+      nodeHashes = Array(repeating: 0, count: nodes.count + 4)
     }
 
     /// The name that the node says, as a type
@@ -194,6 +253,86 @@ extension _Demangler {
     }
 
     // MARK: Keys
+
+    /// A value that was written, with its hash, which is what a later one is compared with
+    struct Substituted {
+      var hash: UInt64
+      var value: WriterValue
+      /// Whether it is the text of an identifier, which is not the same as a name in a node
+      var isIdentifier: Bool
+    }
+
+    /// A hash of a value that is the same for values that are the same, which are what `same` says.
+    private mutating func hash(_ value: WriterValue) -> UInt64 {
+      func mix(_ h: UInt64, _ x: UInt64) -> UInt64 {
+        return (h ^ x) &* 0x0000_0100_0000_01B3 &+ (h >> 29)
+      }
+      switch value {
+        case .value(let index):
+          if index < nodeHashes.count, nodeHashes[index] != 0 { return nodeHashes[index] }
+          let node = nodes[index]
+          var h = mix(0xCBF2_9CE4_8422_2325, UInt64(node.method.rawValue))
+          for argument in node.arguments { h = mix(h, hash(argument)) }
+          h |= 1
+          if nodeHashes.count <= index { nodeHashes += Array(repeating: 0, count: nodes.count - nodeHashes.count + 1) }
+          nodeHashes[index] = h
+          return h
+        case .name(let name):
+          var h: UInt64 = 0x11
+          for byte in name.utf8 { h = mix(h, UInt64(byte)) }
+          return h
+        case .integer(let number): return mix(0x22, UInt64(bitPattern: Int64(number)))
+        case .boolean(let flag): return flag ? 0x33 : 0x34
+        case .caseName(let tag): return mix(0x44, UInt64(tag.rawValue))
+        case .data(let tag, let values):
+          var h = mix(0x55, UInt64(tag.rawValue))
+          for element in values { h = mix(h, hash(element)) }
+          return h
+        case .list(let values):
+          var h: UInt64 = 0x66
+          for element in values { h = mix(h, hash(element)) }
+          return h
+        case .optional(let wrapped):
+          return wrapped.map { mix(0x77, hash($0)) } ?? 0x78
+      }
+    }
+
+    /// Whether two values say the same, which is that their nodes have the same method and the same arguments
+    /// all the way down, and not that they are the same node.
+    private func same(_ a: WriterValue, _ b: WriterValue) -> Bool {
+      switch (a, b) {
+        case (.value(let i), .value(let j)):
+          if i == j { return true }
+          let x = nodes[i], y = nodes[j]
+          guard x.method == y.method, x.arguments.count == y.arguments.count else { return false }
+          for (left, right) in zip(x.arguments, y.arguments) where !same(left, right) { return false }
+          return true
+        case (.name(let x), .name(let y)): return x == y
+        case (.integer(let x), .integer(let y)): return x == y
+        case (.boolean(let x), .boolean(let y)): return x == y
+        case (.caseName(let x), .caseName(let y)): return x == y
+        case (.data(let x, let xs), .data(let y, let ys)):
+          guard x == y, xs.count == ys.count else { return false }
+          for (left, right) in zip(xs, ys) where !same(left, right) { return false }
+          return true
+        case (.list(let xs), .list(let ys)):
+          guard xs.count == ys.count else { return false }
+          for (left, right) in zip(xs, ys) where !same(left, right) { return false }
+          return true
+        case (.optional(let x), .optional(let y)):
+          switch (x, y) {
+            case (nil, nil): return true
+            case (let x?, let y?): return same(x, y)
+            default: return false
+          }
+        default: return false
+      }
+    }
+
+    /// A value that a later write can be a substitution of
+    private mutating func substituted(_ value: WriterValue, isIdentifier: Bool = false) -> Substituted {
+      return Substituted(hash: hash(value), value: value, isIdentifier: isIdentifier)
+    }
 
     /// What a value is, for finding that it was written before
     func key(_ value: WriterValue) -> String {
@@ -215,7 +354,7 @@ extension _Demangler {
 
     /// Whether a value has the shape of a pattern, and if so, records in `bound` what each operand and slot is.
     private func matches(
-      _ pattern: WriterPattern, _ value: WriterValue, _ bound: inout [Int: WriterValue]
+      _ pattern: WriterPattern, _ value: WriterValue, _ bound: inout Bindings
     ) -> Bool {
       switch pattern {
         case .operand(let n):
@@ -295,14 +434,21 @@ extension _Demangler {
             return methods.contains(nodes[index].method)
           }
           if table.enumerations.contains(rule) || !isValue(value) {
-            return table.productions[rule.rawValue].contains { production in
-              var bound: [Int: WriterValue] = [:]
-              switch production.build {
-                case .pattern(let pattern): return matches(pattern, value, &bound)
-                case .elements(let elements): return matchElements(elements, value) != nil
-                default: return false
+            var method: WriterMethod? = nil
+            if case .value(let index) = value { method = nodes[index].method }
+            let heads = table.heads[rule.rawValue]
+            var bound = Bindings()
+            for index in heads.indices {
+              // A known type can be what a node of the standard library is
+              if let head = heads[index], let method, head != method, head != .knownType { continue }
+              bound.reset()
+              switch table.productions[rule.rawValue][index].build {
+                case .pattern(let pattern): if matches(pattern, value, &bound) { return true }
+                case .elements(let elements): if matchElements(elements, value) != nil { return true }
+                default: break
               }
             }
+            return false
           }
           return false
       }
@@ -315,9 +461,9 @@ extension _Demangler {
     }
 
     /// What an `elements` production's operands are if the value is the list that it makes
-    private func matchElements(_ elements: [WriterElement], _ value: WriterValue) -> [Int: WriterValue]? {
+    private func matchElements(_ elements: [WriterElement], _ value: WriterValue) -> Bindings? {
       guard case .list(let values) = value else { return nil }
-      var bound: [Int: WriterValue] = [:]
+      var bound = Bindings()
       var index = 0
       for element in elements {
         if element.spread {
@@ -343,17 +489,24 @@ extension _Demangler {
     }
 
     /// The production of a rule that a value is written by, and what its operands are
-    private func choose(_ value: WriterValue, as rule: WriterRule) -> (WriterProduction, [Int: WriterValue])? {
-      for production in table.productions[rule.rawValue] {
-        var bound: [Int: WriterValue] = [:]
+    private func choose(_ value: WriterValue, as rule: WriterRule) -> (WriterProduction, Bindings)? {
+      // A production that makes a call of one method can't write a node that another method made
+      var method: WriterMethod? = nil
+      if case .value(let index) = value { method = nodes[index].method }
+      var bound = Bindings()
+      let heads = table.heads[rule.rawValue]
+      for index in heads.indices {
+        if let head = heads[index], let method, head != method { continue }
+        let production = table.productions[rule.rawValue][index]
+        bound.reset()
         switch production.build {
           case .pass(let n):
             // The operand is the value
-            guard let item = production.items.compactMap({ item -> WriterSource? in
-              if case .operand(n, let source, _) = item { return source }
-              return nil
-            }).first, canRead(value, as: item)
-            else { continue }
+            var source: WriterSource? = nil
+            for item in production.items {
+              if case .operand(n, let found, _) = item { source = found; break }
+            }
+            guard let source, canRead(value, as: source) else { continue }
             bound[n] = value
             return (production, bound)
           case .none:
@@ -453,7 +606,7 @@ extension _Demangler {
         case .list(let arguments) = parts[0], case .list(let levels) = parts[1],
         case .list(let conformances) = parts[2], conformances.isEmpty
       else { fail("a nested generic type that has a form that isn't written"); return }
-      let k = key(.value(index))
+      let k = substituted(.value(index))
       if trySubstitution(k) { return }
       serialize(node.arguments[0], as: .rule(.type))
       out.append(UInt8(ascii: "y"))
@@ -504,11 +657,11 @@ extension _Demangler {
     /// Writes the items of a production for the operands that were found, using a substitution
     /// instead if the value was written before, and records the value as one that can be substituted.
     private mutating func write(
-      _ production: WriterProduction, _ bound: [Int: WriterValue], _ value: WriterValue
+      _ production: WriterProduction, _ bound: Bindings, _ value: WriterValue
     ) {
-      var entry: String? = nil
+      var entry: Substituted? = nil
       if production.substitutes, isValue(value) {
-        let k = key(value)
+        let k = substituted(value)
         if trySubstitution(k) { return }
         entry = k
       }
@@ -537,7 +690,7 @@ extension _Demangler {
         }
       }
       if let entry { substitutions.append(entry) }
-      if let slot = production.substituteSlot, let captured = bound[slot] { substitutions.append(key(captured)) }
+      if let slot = production.substituteSlot, let captured = bound[slot] { substitutions.append(substituted(captured)) }
     }
 
     /// What a rule writes if its production has no `~>`: the tokens that it is made of
@@ -561,23 +714,32 @@ extension _Demangler {
     }
 
     /// `S` and the letter of a known type, which is merged with the substitutions that are next to it
-    private mutating func writeStandardSubstitution(_ production: WriterProduction, _ bound: [Int: WriterValue]) {
-      var letter: [UInt8] = []
+    private mutating func writeStandardSubstitution(_ production: WriterProduction, _ bound: Bindings) {
+      // What is written is held back until it is known to be one letter, which is merged
+      var start = out.count
+      var length = 0
       for item in production.items {
         guard case .operand(let n, let source, _) = item, let operand = bound[n] else { continue }
-        let start = out.count
+        start = out.count
         serialize(operand, as: source)
-        letter = Array(out[start...])
+        length = out.count - start
+        if length == 1 { break }
+        // More than a letter is written as it is, after `S`
+        let text = Array(out[start...])
         out.removeSubrange(start...)
-      }
-      guard letter.count == 1 else {
         out.append(UInt8(ascii: "S"))
-        out += letter
+        out += text
         return
       }
-      if !tryMerge(letter[0], standard: true) {
+      guard length == 1 else {
         out.append(UInt8(ascii: "S"))
-        out.append(letter[0])
+        return
+      }
+      let letter = out[start]
+      out.removeLast()
+      if !tryMerge(letter, standard: true) {
+        out.append(UInt8(ascii: "S"))
+        out.append(letter)
       }
     }
 
@@ -605,12 +767,12 @@ extension _Demangler {
     private mutating func writeToken(_ token: WriterToken, _ value: WriterValue) {
       switch (token, value) {
         case (.natural, .integer(let n)), (.naturalZero, .integer(let n)):
-          out += Array("\(n)".utf8)
+          appendNumber(n)
         case (.indexValue, .integer(let n)), (.inverseKind, .integer(let n)):
           // `_` is 0, and a number and `_` is one more than the number
-          if n == 0 { out.append(UInt8(ascii: "_")) } else { out += Array("\(n - 1)_".utf8) }
+          if n == 0 { out.append(UInt8(ascii: "_")) } else { appendNumber(n - 1); out.append(UInt8(ascii: "_")) }
         case (.indexNumber, .integer(let n)):
-          if n <= 1 { out.append(UInt8(ascii: "_")) } else { out += Array("\(n - 2)_".utf8) }
+          if n <= 1 { out.append(UInt8(ascii: "_")) } else { appendNumber(n - 2); out.append(UInt8(ascii: "_")) }
         case (.genericParamIndex, .data(.genericParamIndex, let parts)):
           guard case .integer(let depth) = parts[0], case .integer(let index) = parts[1] else { fail("a generic parameter"); return }
           // The `q` or the other letter is in front of it, in the production.  A depth of -1 is the `Self`
@@ -650,7 +812,7 @@ extension _Demangler {
 
     /// Writes an index: `_` for 0, and otherwise the number that is one less, and `_`.
     private mutating func mangleIndex(_ value: Int) {
-      if value == 0 { out.append(UInt8(ascii: "_")) } else { out += Array("\(value - 1)_".utf8) }
+      if value == 0 { out.append(UInt8(ascii: "_")) } else { appendNumber(value - 1); out.append(UInt8(ascii: "_")) }
     }
 
     /// Writes a substitution letter as part of the run of substitutions that came just before, if the letter
@@ -660,23 +822,26 @@ extension _Demangler {
       if lastNumSubsts > 0, lastNumSubsts < 2048, out.count == lastSubstPosition + lastSubstSize,
         lastIsStandard == standard
       {
-        let tail = Array(out.suffix(lastSubstSize))
-        let lastSubst = Array(tail.drop(while: isDigit))
-        if lastSubst != [subst] && !standard {
+        // The letter of the last one is the byte after any digits of its count
+        var letterAt = out.count - lastSubstSize
+        while letterAt < out.count && isDigit(out[letterAt]) { letterAt += 1 }
+        let lastLetters = out.count - letterAt
+        let lastSubst = lastLetters == 1 ? out[letterAt] : 0
+        if !(lastLetters == 1 && lastSubst == subst) && !standard {
           // Another substitution of the same kind: AB is AbC
           lastSubstPosition = out.count
           lastNumSubsts = 1
-          out.removeLast()
-          out.append(lastSubst.last! - UInt8(ascii: "A") + UInt8(ascii: "a"))
+          let last = out.removeLast()
+          out.append(last - UInt8(ascii: "A") + UInt8(ascii: "a"))
           out.append(subst)
           lastSubstSize = 1
           return true
         }
-        if lastSubst == [subst] {
+        if lastLetters == 1 && lastSubst == subst {
           // The same one again: AB is A2B
           lastNumSubsts += 1
           out.removeSubrange(lastSubstPosition...)
-          out += Array("\(lastNumSubsts)".utf8)
+          appendNumber(lastNumSubsts)
           out.append(subst)
           lastSubstSize = out.count - lastSubstPosition
           return true
@@ -690,8 +855,14 @@ extension _Demangler {
     }
 
     /// Writes a reference to an earlier substitution with this key, and returns true, or returns false if there isn't one.
-    private mutating func trySubstitution(_ key: String) -> Bool {
-      guard let index = substitutions.firstIndex(of: key) else { return false }
+    private mutating func trySubstitution(_ key: Substituted) -> Bool {
+      var found: Int? = nil
+      for (position, entry) in substitutions.enumerated()
+      where entry.hash == key.hash && entry.isIdentifier == key.isIdentifier && same(entry.value, key.value) {
+        found = position
+        break
+      }
+      guard let index = found else { return false }
       if index >= 26 {
         out.append(UInt8(ascii: "A"))
         mangleIndex(index - 26)
@@ -719,7 +890,7 @@ extension _Demangler {
 
     /// Writes an identifier, or a reference to it if it was written before, and records it for later.
     private mutating func writeIdentifierWithSubstitution(_ string: String) {
-      let k = "I:" + string
+      let k = substituted(.name(string), isIdentifier: true)
       if trySubstitution(k) { return }
       writeIdentifier(string)
       substitutions.append(k)
@@ -794,18 +965,33 @@ extension _Demangler {
       return result
     }
 
+    /// Writes the digits of a non-negative number.
+    private mutating func appendNumber(_ number: Int) {
+      if number >= 10 { appendNumber(number / 10) }
+      out.append(UInt8(ascii: "0") + UInt8(truncatingIfNeeded: number % 10))
+    }
+
     /// Writes an identifier: its length and bytes, with a word that was seen before replaced by a letter.
     /// One that has characters that aren't ASCII is written as `00`, the length, and the Punycode.
     private mutating func writeIdentifier(_ string: String) {
-      let ident = Array(string.utf8)
-      if ident.contains(where: { $0 >= 0x80 }) {
-        // `00`, the length of the punycode, and the punycode, which has no words substituted in it
-        guard let punycode = encodePunycode(string) else { fail("an identifier that can't be punycode"); return }
-        out += Array("00\(punycode.count)".utf8)
-        if let first = punycode.first, isDigit(first) || first == UInt8(ascii: "_") { out.append(UInt8(ascii: "_")) }
-        out += punycode
-        return
+      var copy = string
+      let wasWritten = copy.withUTF8 { (ident) -> Bool in
+        if ident.contains(where: { $0 >= 0x80 }) { return false }
+        writeAsciiIdentifier(ident)
+        return true
       }
+      if wasWritten { return }
+      // `00`, the length of the punycode, and the punycode, which has no words substituted in it
+      guard let punycode = encodePunycode(string) else { fail("an identifier that can't be punycode"); return }
+      out.append(UInt8(ascii: "0"))
+      out.append(UInt8(ascii: "0"))
+      appendNumber(punycode.count)
+      if let first = punycode.first, isDigit(first) || first == UInt8(ascii: "_") { out.append(UInt8(ascii: "_")) }
+      out += punycode
+    }
+
+    /// Writes the bytes of an identifier that is ASCII, with the words that were seen before replaced.
+    private mutating func writeAsciiIdentifier(_ ident: UnsafeBufferPointer<UInt8>) {
       var wordsInBuffer = words.count
       var replacements: [(position: Int, index: Int)] = []
       let notInside = Int.max
@@ -815,16 +1001,16 @@ extension _Demangler {
         let ch: UInt8 = position < ident.count ? ident[position] : 0
         if wordStart != notInside && isWordEnd(ch, ident[position - 1]) {
           let length = position - wordStart
-          let word = Array(ident[wordStart..<position])
+          let word = ident[wordStart..<position]
           var index = -1
           for i in 0..<wordsInBuffer {
             let w = words[i]
-            if Array(out[w.start..<w.start + w.length]) == word { index = i; break }
+            if w.length == length && out[w.start..<w.start + w.length].elementsEqual(word) { index = i; break }
           }
           if index < 0 {
             for i in wordsInBuffer..<words.count {
               let w = words[i]
-              if Array(ident[w.start..<w.start + w.length]) == word { index = i; break }
+              if w.length == length && ident[w.start..<w.start + w.length].elementsEqual(word) { index = i; break }
             }
           }
           if index >= 0 {
@@ -842,7 +1028,7 @@ extension _Demangler {
       replacements.append((ident.count, -1))
       for (n, replacement) in replacements.enumerated() {
         if at < replacement.position {
-          out += Array("\(replacement.position - at)".utf8)
+          appendNumber(replacement.position - at)
           var first = true
           repeat {
             if wordsInBuffer < words.count && words[wordsInBuffer].start == at {
