@@ -203,6 +203,8 @@ static std::atomic<unsigned long long> generatedMangledNames{0}, generatedMangle
 /// With the mode at 3, the time that the generated writer and the remangler took, for the names
 /// that both made, and how many there were
 static std::atomic<unsigned long long> generatedNanoseconds{0}, remanglerNanoseconds{0}, timedNames{0};
+/// With the mode at 3, the time that the demangling tree of a type took to build, and how many were built
+static std::atomic<unsigned long long> nodeBuildNanoseconds{0}, nodeBuilds{0};
 
 /// The time now, in nanoseconds
 static unsigned long long nowNanoseconds() {
@@ -230,6 +232,9 @@ static void logGeneratedMangledName(const char *format, ...) {
 static void reportGeneratedMangledNames() {
   logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
                           generatedMangledNames.load(), generatedMangledNamesLeft.load());
+  if (auto built = nodeBuilds.load())
+    logGeneratedMangledName("building the demangling tree of %llu types took %llu ns each\n", built,
+                            nodeBuildNanoseconds.load() / built);
   if (auto timed = timedNames.load())
     logGeneratedMangledName("mangling %llu names: the generated writer took %llu ns each, the remangler %llu ns each\n",
                             timed, generatedNanoseconds.load() / timed, remanglerNanoseconds.load() / timed);
@@ -274,30 +279,49 @@ swift::swift_getMangledTypeName(const Metadata *type) {
     }
 
     // Build the mangled name.
-    Demangle::Demangler Dem;
-    auto demangling = _swift_buildDemanglingForMetadata(type, Dem);
-
-    if (demangling == nullptr) {
-      return TypeNamePair{NULL, 0};
-    }
     std::string name;
     bool generated = false;
+    unsigned long long generatedTime = 0;
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
     auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME();
     const char *why = nullptr;
-    unsigned long long generatedStart = mode >= 3 ? nowNanoseconds() : 0;
-    if (mode)
-      generated = _swift_generatedMangledName(demangling, name, &why);
-    unsigned long long generatedTime = mode >= 3 ? nowNanoseconds() - generatedStart : 0;
-    if (mode >= 3) {
-      countGeneratedMangledName(generated);
-      if (!generated)
-        logGeneratedMangledName("left to the remangler: %s\n", why ? why : "the writer");
+    if (mode) {
+      // From the metadata, without a demangling tree, for the types that it knows
+      unsigned long long start = mode >= 3 ? nowNanoseconds() : 0;
+      generated = _swift_generatedMangledNameOfMetadata(type, name, &why);
+      if (mode >= 3) {
+        generatedTime = nowNanoseconds() - start;
+        logGeneratedMangledName(generated ? "walked\n" : "walker left: %s\n", why ? why : "the writer");
+      }
     }
 #else
     constexpr unsigned mode = 0;
 #endif
+    // A name that was made is the answer, unless it is to be compared with the remangler's
     if (!generated || mode >= 2) {
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+      unsigned long long buildStart = mode >= 3 ? nowNanoseconds() : 0;
+#endif
+      Demangle::Demangler Dem;
+      auto demangling = _swift_buildDemanglingForMetadata(type, Dem);
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+      if (mode >= 3) {
+        nodeBuildNanoseconds += nowNanoseconds() - buildStart;
+        nodeBuilds++;
+      }
+#endif
+      if (demangling == nullptr) {
+        return TypeNamePair{NULL, 0};
+      }
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+      // From the demangling tree, for what the other doesn't know
+      if (!generated && mode) {
+        unsigned long long start = mode >= 3 ? nowNanoseconds() : 0;
+        generated = _swift_generatedMangledName(demangling, name, &why);
+        if (mode >= 3)
+          generatedTime = nowNanoseconds() - start;
+      }
+#endif
       unsigned long long remanglerStart = mode >= 3 ? nowNanoseconds() : 0;
       auto mangling = Demangle::mangleNode(demangling, Mangle::ManglingFlavor::Default);
       if (mode >= 3 && generated) {
@@ -318,6 +342,13 @@ swift::swift_getMangledTypeName(const Metadata *type) {
       if (!generated)
         name = mangling.result();
     }
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+    if (mode >= 3) {
+      countGeneratedMangledName(generated);
+      if (!generated)
+        logGeneratedMangledName("left to the remangler: %s\n", why ? why : "the writer");
+    }
+#endif
 
     // Copy it to memory we can reference forever.
     auto size = name.size();

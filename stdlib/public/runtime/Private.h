@@ -301,6 +301,12 @@ public:
   bool _swift_generatedMangledName(Demangle::NodePointer node,
                                    std::string &name,
                                    const char **why = nullptr);
+
+  /// The same from the metadata of the type, without a demangling tree.  It returns false, and says why in
+  /// `why`, for a type that it doesn't know, which is left to the other.
+  bool _swift_generatedMangledNameOfMetadata(const Metadata *type,
+                                             std::string &name,
+                                             const char **why = nullptr);
 #endif
 
   /// Build the demangling for the generic type that's created by specializing

@@ -1542,6 +1542,473 @@ bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
 #endif
 
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+namespace {
+/// Makes the operations for the mangled name of a type from its metadata, as `GeneratedReplay` does from the
+/// demangling that `_swift_buildDemanglingForMetadata` makes of it, without making that.  It does what that
+/// does for the types that it knows, and says that it can't (`ok` is false) for the rest, which are left to
+/// that and to the remangler: an extension context, an anonymous context, an extended existential, a type
+/// that an Objective-C protocol is in, and a generic type that has an argument that isn't a key argument.
+struct GeneratedWalker : GeneratedReplay {
+  /// The metadata of the generic argument `index` of a type, which is a type, a pack or a value
+  using Arguments = llvm::ArrayRef<MetadataPackOrValue>;
+
+  /// Records that the type can't be made, and why
+  void decline(const char *reason) {
+    if (ok)
+      why = reason;
+    ok = false;
+  }
+
+  /// A type that is made by operations for a name that is C text that is stable, and its length
+  void cname(const char *text) { name(StringRef(text)); }
+
+  /// The operations for a type's metadata
+  void walk(const Metadata *type) {
+    if (!ok)
+      return;
+    if (++depth > 64)
+      return decline("a type nested too deeply");
+    walkType(type);
+    --depth;
+  }
+
+  /// The operations for the context of a type or protocol, and for the type itself, which has its generic arguments
+  /// if it has any.  `arguments` is the arguments of the type, which are for each of the types in the context that has any,
+  /// from the outermost.
+  void walkContext(const ContextDescriptor *context, Arguments arguments) {
+    // The contexts, from the type to the module
+    llvm::SmallVector<const ContextDescriptor *, 8> path;
+    for (auto parent = context; parent; parent = parent->Parent)
+      path.push_back(parent);
+
+    // The number of arguments that each type has that isn't one of what it is in: from the outermost, and 0 for a
+    // type that isn't generic or adds none
+    llvm::SmallVector<unsigned, 4> groups;
+    unsigned used = 0;
+    bool specialized = false;
+    for (auto component : llvm::reverse(path)) {
+      switch (auto kind = component->getKind()) {
+      case ContextDescriptorKind::Module:
+        ops.push_back(OpModule);
+        cname(llvm::cast<ModuleContextDescriptor>(component)->Name.get());
+        break;
+      case ContextDescriptorKind::Extension:
+        return decline("an extension");
+      case ContextDescriptorKind::Protocol: {
+        auto protocol = llvm::cast<ProtocolDescriptor>(component);
+        ops.push_back(OpProtocol);
+        ops.push_back(0);
+        cname(protocol->Name.get());
+        break;
+      }
+      default: {
+        auto type = llvm::dyn_cast<TypeContextDescriptor>(component);
+        if (!type)
+          return decline("an anonymous context");
+        auto identity = ParsedTypeIdentity::parse(type);
+        uintptr_t nominal;
+        bool alias = false;
+        switch (kind) {
+        case ContextDescriptorKind::Class: nominal = 0; break;
+        case ContextDescriptorKind::Enum: nominal = 1; break;
+        case ContextDescriptorKind::Struct: nominal = 2; break;
+        default: nominal = 3; break;
+        }
+        // A type that Clang imported has a stable mangling of its own
+        if (identity.isCTypedef())
+          alias = true;
+        else if (nominal != 2 && _isCImportedTagType(type, identity))
+          nominal = 2;
+        if (alias) {
+          ops.push_back(OpTypeAlias);
+        } else {
+          ops.push_back(OpNominal);
+          ops.push_back(nominal);
+        }
+        if (identity.isAnyRelatedEntity()) {
+          ops.push_back(1);
+          name(identity.getABIName());
+          name(identity.getRelatedEntityName());
+        } else {
+          ops.push_back(0);
+          name(identity.getABIName());
+        }
+        unsigned count = 0;
+        if (!arguments.empty()) {
+          if (auto generics = component->getGenericContext()) {
+            unsigned parameters = generics->getGenericContextHeader().NumParams;
+            if (parameters > used) {
+              count = parameters - used;
+              used = parameters;
+            }
+          }
+        }
+        groups.push_back(count);
+        if (count)
+          specialized = true;
+        break;
+      }
+      }
+      if (!ok)
+        return;
+    }
+    if (!specialized || groups.empty())
+      return;
+    // The arguments, which are made after the type, for each of its levels
+    for (auto argument : arguments)
+      walkArgument(argument, context);
+    if (!ok)
+      return;
+    if (groups.size() == 1) {
+      ops.push_back(OpBound);
+      ops.push_back(groups[0]);
+      return;
+    }
+    ops.push_back(OpNested);
+    ops.push_back(groups.size());
+    for (auto count : groups)
+      ops.push_back(count);
+  }
+
+  /// The operations for one generic argument, whose kind the generic parameter says
+  void walkArgument(MetadataPackOrValue argument, const ContextDescriptor *context) {
+    // The kind of an argument is that of the parameter that it is for: they are in the same order
+    auto &index = argumentIndex;
+    auto generics = static_cast<const TypeContextDescriptor *>(context)->getGenericContext();
+    auto parameters = generics->getGenericParams();
+    auto packHeader = generics->getGenericPackShapeHeader();
+    auto packDescriptors = generics->getGenericPackShapeDescriptors();
+    auto param = parameters[index];
+    switch (param.getKind()) {
+    case GenericParamKind::Type:
+      walk(argument.getMetadata());
+      break;
+    case GenericParamKind::TypePack: {
+      auto packDescriptor = packDescriptors[packIndex];
+      MetadataPackPointer pack(argument.getMetadataPack());
+      size_t count = reinterpret_cast<size_t>(shapeCounts[packDescriptor.ShapeClass]);
+      (void)packHeader;
+      for (size_t i = 0; i < count; ++i)
+        walk(pack.getElements()[i]);
+      ops.push_back(OpPack);
+      ops.push_back(count);
+      ++packIndex;
+      break;
+    }
+    case GenericParamKind::Value: {
+      auto value = argument.getValue();
+      if (value < 0) {
+        ops.push_back(OpNegativeInteger);
+        ops.push_back((uintptr_t)(-value));
+      } else {
+        ops.push_back(OpInteger);
+        ops.push_back((uintptr_t)value);
+      }
+      break;
+    }
+    default:
+      decline("a generic parameter of a kind that isn't known");
+    }
+    ++index;
+  }
+
+  /// Where the next argument is in the generic parameters of the type that is being made
+  unsigned argumentIndex = 0;
+  /// Which of the parameters that are packs is next
+  unsigned packIndex = 0;
+  /// The lengths of the shape classes of the type that is being made
+  const void *const *shapeCounts = nullptr;
+
+  /// A nominal type: its context, with the generic arguments that its metadata has
+  void walkNominal(const Metadata *type) {
+    const TypeContextDescriptor *description;
+    switch (type->getKind()) {
+    case MetadataKind::Class: {
+      auto classType = static_cast<const ClassMetadata *>(type);
+      if (!classType->isTypeMetadata())
+        return decline("a class that isn't Swift");
+#if SWIFT_OBJC_INTEROP
+      while (classType->isArtificialSubclass())
+        classType = classType->Superclass;
+#endif
+      description = classType->getDescription();
+      break;
+    }
+    case MetadataKind::Enum:
+    case MetadataKind::Optional:
+      description = static_cast<const EnumMetadata *>(type)->Description;
+      break;
+    case MetadataKind::Struct:
+      description = static_cast<const StructMetadata *>(type)->Description;
+      break;
+    case MetadataKind::ForeignClass:
+      description = static_cast<const ForeignClassMetadata *>(type)->Description;
+      break;
+    case MetadataKind::ForeignReferenceType:
+      description = static_cast<const ForeignReferenceTypeMetadata *>(type)->Description;
+      break;
+    default:
+      return decline("a kind of type that isn't a nominal one");
+    }
+
+    llvm::SmallVector<MetadataPackOrValue, 8> arguments;
+    const void *const *shapes = nullptr;
+    if (description->isGeneric()) {
+      auto genericArgs = description->getGenericArguments(type);
+      auto generics = description->getGenericContext();
+      auto packHeader = generics->getGenericPackShapeHeader();
+      // Each parameter has to have an argument of its own: one that is the same as another or a type is written in
+      // another way, which this doesn't do
+      unsigned keys = 0;
+      for (auto param : generics->getGenericParams()) {
+        if (!param.hasKeyArgument())
+          return decline("a generic parameter that has no key argument");
+        ++keys;
+      }
+      auto written = reinterpret_cast<const void *const *>(genericArgs + packHeader.NumShapeClasses);
+      for (unsigned i = 0; i < keys; ++i)
+        arguments.push_back(MetadataPackOrValue(written[i]));
+      shapes = reinterpret_cast<const void *const *>(genericArgs);
+    }
+    // The arguments are for the parameters of this type, which has those of the types that it is in
+    auto savedIndex = argumentIndex, savedPack = packIndex;
+    auto savedShapes = shapeCounts;
+    argumentIndex = 0;
+    packIndex = 0;
+    shapeCounts = shapes;
+    walkContext(description, arguments);
+    argumentIndex = savedIndex;
+    packIndex = savedPack;
+    shapeCounts = savedShapes;
+  }
+
+  /// The operations for the type that the metadata is of
+  void walkType(const Metadata *type) {
+    switch (type->getKind()) {
+    case MetadataKind::Class:
+    case MetadataKind::Enum:
+    case MetadataKind::Optional:
+    case MetadataKind::Struct:
+    case MetadataKind::ForeignClass:
+    case MetadataKind::ForeignReferenceType:
+      return walkNominal(type);
+    case MetadataKind::ObjCClassWrapper: {
+#if SWIFT_OBJC_INTEROP
+      auto wrapper = static_cast<const ObjCClassWrapperMetadata *>(type);
+      ops.push_back(OpModule);
+      name(MANGLING_MODULE_OBJC);
+      ops.push_back(OpNominal);
+      ops.push_back(0);
+      ops.push_back(0);
+      cname(class_getName(wrapper->getObjCClassObject()));
+      return;
+#else
+      return decline("no Objective-C");
+#endif
+    }
+    case MetadataKind::Existential: {
+      auto existential = static_cast<const ExistentialTypeMetadata *>(type);
+      auto protocols = existential->getProtocols();
+      for (auto protocol : protocols) {
+        if (protocol.isObjC())
+          return decline("an Objective-C protocol");
+        walkContext(protocol.getSwiftProtocol(), {});
+        if (!ok)
+          return;
+      }
+      uintptr_t kind = 0;
+      if (auto superclass = existential->getSuperclassConstraint()) {
+        walk(superclass);
+        kind = 2;
+      } else if (existential->isClassBounded()) {
+        // If a protocol implies the constraint it isn't written
+        bool implied = false;
+        for (auto protocol : protocols)
+          if (protocol.getClassConstraint() == ProtocolClassConstraint::Class)
+            implied = true;
+        if (!implied)
+          kind = 1;
+      }
+      ops.push_back(OpComposition);
+      ops.push_back(protocols.size());
+      ops.push_back(kind);
+      return;
+    }
+    case MetadataKind::ExtendedExistential:
+      return decline("an extended existential");
+    case MetadataKind::ExistentialMetatype: {
+      auto metatype = static_cast<const ExistentialMetatypeMetadata *>(type);
+      walk(metatype->InstanceType);
+      ops.push_back(OpExistentialMetatype);
+      return;
+    }
+    case MetadataKind::Metatype: {
+      auto metatype = static_cast<const MetatypeMetadata *>(type);
+      walk(metatype->InstanceType);
+      ops.push_back(OpMetatype);
+      return;
+    }
+    case MetadataKind::Tuple: {
+      auto tuple = static_cast<const TupleTypeMetadata *>(type);
+      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i)
+        walk(tuple->getElement(i).Type);
+      ops.push_back(OpTuple);
+      ops.push_back(tuple->NumElements);
+      const char *labels = tuple->Labels;
+      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
+        // A label is up to the next space, and there is none if it is empty
+        const char *start = nullptr;
+        size_t length = 0;
+        if (labels) {
+          if (const char *space = strchr(labels, ' ')) {
+            if (labels != space)
+              start = labels, length = space - labels;
+            labels = space + 1;
+          }
+        }
+        ops.push_back(reinterpret_cast<uintptr_t>(start));
+        ops.push_back(length);
+        ops.push_back(0);
+      }
+      return;
+    }
+    case MetadataKind::Function:
+      return walkFunction(static_cast<const FunctionTypeMetadata *>(type));
+    case MetadataKind::HeapLocalVariable:
+    case MetadataKind::HeapGenericLocalVariable:
+    case MetadataKind::ErrorObject:
+      return decline("a kind of metadata that isn't a type");
+    default: {
+      // A builtin type
+#define BUILTIN_TYPE(Symbol, Name)                                                                 \
+  if (type == &METADATA_SYM(Symbol).base)                                                          \
+    return builtin(Name);
+#if !SWIFT_STDLIB_ENABLE_VECTOR_TYPES
+#define BUILTIN_VECTOR_TYPE(ElementSymbol, ElementName, Width)
+#endif
+#include "swift/Runtime/BuiltinTypes.def"
+      return decline("an opaque type that isn't builtin");
+    }
+    }
+  }
+
+  /// A function type: the types of its parameters, its result and, if it has them, the type that it throws and its
+  /// global actor, and then its flags
+  void walkFunction(const FunctionTypeMetadata *function) {
+    uintptr_t flags;
+    switch (function->getConvention()) {
+    case FunctionMetadataConvention::Swift:
+      if (!function->isEscaping())
+        flags = 1;
+      else if (function->hasExtendedFlags())
+        switch (function->getExtendedFlags().getExecutionSemantics()) {
+        case FunctionMetadataExecutionSemantics::None: flags = 0; break;
+        case FunctionMetadataExecutionSemantics::AtMostOnce: flags = 6; break;
+        case FunctionMetadataExecutionSemantics::Once: flags = 5; break;
+        default: flags = 0; break;
+        }
+      else
+        flags = 0;
+      break;
+    case FunctionMetadataConvention::Block: flags = 2; break;
+    case FunctionMetadataConvention::CFunctionPointer: flags = 3; break;
+    case FunctionMetadataConvention::Thin: flags = 4; break;
+    default: return decline("a function convention that isn't known");
+    }
+    llvm::SmallVector<uintptr_t, 8> parameterFlags;
+    for (unsigned i = 0, e = function->getNumParameters(); i < e; ++i) {
+      auto parameterFlag = function->getParameterFlags(i);
+      uintptr_t bits = 0;
+      if (parameterFlag.isNoDerivative())
+        bits |= 1;
+      switch (parameterFlag.getOwnership()) {
+      case ParameterOwnership::Default: break;
+      case ParameterOwnership::InOut: bits |= 1 << 1; break;
+      case ParameterOwnership::Shared: bits |= 2 << 1; break;
+      case ParameterOwnership::Owned: bits |= 3 << 1; break;
+      }
+      if (parameterFlag.isIsolated())
+        bits |= 1 << 3;
+      if (parameterFlag.isSending())
+        bits |= 1 << 4;
+      if (parameterFlag.isVariadic())
+        bits |= 1 << 5;
+      parameterFlags.push_back(bits);
+      walk(function->getParameter(i));
+    }
+    walk(function->ResultType);
+    if (function->getExtendedFlags().hasSendingResult())
+      flags |= 1 << 5;
+    const Metadata *thrown = nullptr, *actor = nullptr;
+    if (function->hasGlobalActor()) {
+      flags |= 3 << 11;
+      actor = function->getGlobalActor();
+    } else if (function->getExtendedFlags().isIsolatedAny()) {
+      flags |= 1 << 11;
+    } else if (function->getExtendedFlags().isNonisolatedNonsending()) {
+      flags |= 2 << 11;
+    }
+    switch (function->getDifferentiabilityKind().Value) {
+    case FunctionMetadataDifferentiabilityKind::NonDifferentiable: break;
+    case FunctionMetadataDifferentiabilityKind::Forward: flags |= 1 << 8; break;
+    case FunctionMetadataDifferentiabilityKind::Reverse: flags |= 2 << 8; break;
+    case FunctionMetadataDifferentiabilityKind::Normal: flags |= 3 << 8; break;
+    case FunctionMetadataDifferentiabilityKind::Linear: flags |= 4 << 8; break;
+    }
+    if (function->isThrowing()) {
+      if (auto error = function->getThrownError()) {
+        flags |= 2 << 6;
+        thrown = error;
+      } else {
+        flags |= 1 << 6;
+      }
+    }
+    if (function->isSendable())
+      flags |= 1 << 4;
+    if (function->isAsync())
+      flags |= 1 << 3;
+    if (thrown)
+      walk(thrown);
+    if (actor)
+      walk(actor);
+    if (!ok)
+      return;
+    ops.push_back(OpFunction);
+    ops.push_back(flags);
+    ops.push_back(parameterFlags.size());
+    for (auto bits : parameterFlags)
+      ops.push_back(bits);
+  }
+};
+} // namespace
+
+bool swift::_swift_generatedMangledNameOfMetadata(const Metadata *type, std::string &name,
+                                                  const char **why) {
+  GeneratedWalker walker;
+  walker.walk(type);
+  if (why)
+    *why = walker.why;
+  if (!walker.ok || walker.ops.empty())
+    return false;
+  char buffer[256];
+  auto length = _swift_generatedWriteMangledName(walker.ops.data(), walker.ops.size(), buffer,
+                                                 sizeof(buffer));
+  if (length < 0) {
+    if (why)
+      *why = "the writer";
+    return false;
+  }
+  if ((size_t)length <= sizeof(buffer)) {
+    name.assign(buffer, length);
+    return true;
+  }
+  name.resize(length);
+  return _swift_generatedWriteMangledName(walker.ops.data(), walker.ops.size(), &name[0],
+                                          length) == length;
+}
+#endif
+
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
 // The demangler that is generated from the grammar of the mangling, which is
 // written in Swift, in `GeneratedDemanglerEntryPoint.swift`.  It writes the
 // text of the symbol into the output buffer as `snprintf` does: it returns how
