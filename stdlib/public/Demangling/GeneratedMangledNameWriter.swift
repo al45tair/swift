@@ -77,8 +77,10 @@ private struct Decoder {
   var nodes: [_Demangler.WriterNode] = []
   var stack: [Int] = []
 
+  /// Reads the operations in `words`
   init(_ words: UnsafeBufferPointer<UInt>) { unsafe self.words = words }
 
+  /// The next word, or nil at the end
   mutating func next() -> UInt? {
     guard position < words.count else { return nil }
     defer { position += 1 }
@@ -95,13 +97,16 @@ private struct Decoder {
     return unsafe String(validating: bytes, as: UTF8.self)
   }
 
+  /// Adds a node for `method` with `arguments` and pushes it on the stack
   mutating func make(_ method: _Demangler.WriterMethod, _ arguments: [_Demangler.WriterValue]) {
     nodes.append(_Demangler.WriterNode(method: method, arguments: arguments))
     stack.append(nodes.count - 1)
   }
 
+  /// Removes the top of the stack and returns it, or nil if it is empty
   mutating func pop() -> Int? { return stack.popLast() }
 
+  /// Removes the top `count` of the stack and returns them in order, or nil if there aren't that many
   mutating func popMany(_ count: Int) -> [Int]? {
     guard count >= 0, stack.count >= count else { return nil }
     let items = Array(stack[(stack.count - count)...])
@@ -109,6 +114,8 @@ private struct Decoder {
     return items
   }
 
+  /// The value for a declared name: a related entity if `other` is given, otherwise a plain name.
+  /// `kind` isn't used.
   func declaration(_ kind: UInt, name: String, other: String?) -> _Demangler.WriterValue {
     if let other { return .data(.related, [.name(name), .name(other)]) }
     return .data(.plain, [.name(name)])

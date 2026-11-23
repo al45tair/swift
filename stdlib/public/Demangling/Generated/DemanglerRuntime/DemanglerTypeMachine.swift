@@ -156,6 +156,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     }
   }
 
+  /// A generic parameter: `s` for the `Self` of a constrained existential, `z` for the first
+  /// parameter at the first depth, `d` and two numbers for a depth and index, or one number for
+  /// an index at the first depth.  The depth and index are kept in the entry's flags.
   mutating func readToken_GENERIC_PARAM_INDEX() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
     guard p < input.count else { return nil }
@@ -190,6 +193,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return entry
   }
 
+  /// How many generic parameters there are at each depth: `l` alone for one at the first depth,
+  /// or `r`, then a count for each depth (`z` for none), then `l`.  The counts are items of the entry.
   mutating func readToken_GENERIC_PARAM_COUNTS() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
     guard p < input.count else { return nil }
@@ -227,12 +232,14 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return entry
   }
 
+  /// The kind of an inverse requirement, a number from 0 to 2.
   mutating func readToken_INVERSE_KIND() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     guard let found = index(at: position), found.value <= 2 else { return nil }
     position = found.end
     return integerEntry(found.value)
   }
 
+  /// An entry that stands for the number `number`, kept in its flags.
   func integerEntry(_ number: Int) -> _Demangler.Entry {
     var entry = _Demangler.Entry(kind: .none, text: 0)
     entry.variant = 2
@@ -240,6 +247,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return entry
   }
 
+  /// Four bytes, in the byte order of the memory, that are a signed displacement from the
+  /// position where they start.  The entry holds the position that this gives, in its flags.
   mutating func readToken_RELATIVE_OFFSET() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     guard position + 4 <= input.count else { return nil }
     var raw: UInt32 = 0

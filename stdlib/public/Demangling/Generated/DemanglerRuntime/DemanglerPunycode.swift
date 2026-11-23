@@ -34,6 +34,7 @@ extension _Demangler.Machine {
     return nil
   }
 
+  /// Adjusts the bias after a number is decoded, as RFC 3492 section 6.1 says.
   private func adapt(_ delta: Int, _ points: Int, first: Bool) -> Int {
     var delta = first ? delta / 700 : delta / 2
     delta += delta / points
@@ -45,6 +46,7 @@ extension _Demangler.Machine {
     return k + (36 * delta) / (delta + 38)
   }
 
+    /// An identifier that has characters that aren't ASCII: `00`, the length, and the Punycode.
     mutating func readToken_IDENTIFIER_PUNYCODE() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     return try readPunycode(isOperator: false)
   }
@@ -55,6 +57,9 @@ extension _Demangler.Machine {
     return try readPunycode(isOperator: true)
   }
 
+  /// Reads `00`, the length and the Punycode, and decodes it into text of UTF-8.
+  /// For an operator it also reads `o` and the fixity, and adds the fixity to the text.
+  /// Returns nil if what is there isn't well formed; throws if the node or byte space is full.
   private mutating func readPunycode(isOperator: Bool) throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
     guard p + 2 < input.count, input[p] == 0x30, input[p + 1] == 0x30 else { return nil }

@@ -1014,6 +1014,7 @@ struct GeneratedReplay {
   /// because the arguments are made after the type, in the groups that the levels of it say
   bool unbound = false;
 
+  /// Adds a name as the address and the length of `text`, which has to outlive the replay.
   void name(StringRef text) {
     ops.push_back(reinterpret_cast<uintptr_t>(text.data()));
     ops.push_back(text.size());
@@ -1215,17 +1216,20 @@ struct GeneratedReplay {
       ops.push_back(bits);
   }
 
+  /// Skips the `Type` nodes that have one child, and returns the node under them.
   static NodePointer unwrapType(NodePointer node) {
     while (node->getKind() == Node::Kind::Type && node->getNumChildren() == 1)
       node = node->getFirstChild();
     return node;
   }
 
+  /// Whether a node kind is one of the bound generic nominal types.
   static bool isBoundGeneric(Node::Kind kind) {
     return kind == Node::Kind::BoundGenericStructure || kind == Node::Kind::BoundGenericClass ||
            kind == Node::Kind::BoundGenericEnum || kind == Node::Kind::BoundGenericOtherNominalType;
   }
 
+  /// Whether a node kind is a nominal type, a type alias or a protocol, without generic arguments.
   static bool isNominal(Node::Kind kind) {
     return kind == Node::Kind::Structure || kind == Node::Kind::Class || kind == Node::Kind::Enum ||
            kind == Node::Kind::OtherNominalType || kind == Node::Kind::TypeAlias ||
@@ -1290,6 +1294,7 @@ struct GeneratedReplay {
       ops.push_back(group ? group->getNumChildren() : 0);
   }
 
+  /// Replays each type in a `TypeList` node, and fails if the node is not one.
   void typeList(NodePointer list) {
     if (list->getKind() != Node::Kind::TypeList)
       ok = false;
@@ -1298,6 +1303,8 @@ struct GeneratedReplay {
         replay(child);
   }
 
+  /// Replays a node, unless a failure has happened, and fails if the nesting is deeper than 64.
+  /// Records the kind of the first node that fails in `why`.
   void replay(NodePointer node) {
     if (!ok)
       return;
@@ -1311,6 +1318,8 @@ struct GeneratedReplay {
     --depth;
   }
 
+  /// Adds the operations for a node by its kind, and fails for a kind or a shape that the writer
+  /// has no operation for.
   void replayNode(NodePointer node) {
     switch (node->getKind()) {
     case Node::Kind::Type:
@@ -1503,6 +1512,9 @@ struct GeneratedReplay {
 };
 } // namespace
 
+/// Writes the mangled name of the type in `node` into `name`, and returns true. Returns false if
+/// the tree has a node that can't be replayed or the writer fails, and then `why`, if given, says
+/// what failed.
 bool swift::_swift_generatedMangledName(NodePointer node, std::string &name,
                                         const char **why) {
   GeneratedReplay replay;
@@ -1664,6 +1676,8 @@ class DemangledText {
   size_t size = 0;
 
 public:
+  /// Demangles `name`, with the generated demangler first if it is built, and then with the other
+  /// one.  A name that the generated demangler fails on is kept as it is if there is no fallback.
   DemangledText(llvm::StringRef name, const Demangle::DemangleOptions &options) {
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
     size_t written = 0;
@@ -1702,7 +1716,9 @@ public:
   DemangledText(const DemangledText &) = delete;
   DemangledText &operator=(const DemangledText &) = delete;
 
+  /// The text, which is not null-terminated.
   const char *data() const { return text; }
+  /// The number of bytes in the text.
   size_t length() const { return size; }
 };
 } // namespace

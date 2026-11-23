@@ -12,6 +12,7 @@ extension _Demangler {
     var chunkCount: Int
     var byteCount: Int
 
+    /// Records the given position and counts.
     init(position: Int, depth: Int, itemsCount: Int, scratchCount: Int, tableCount: Int, nodeCount: Int, kidCount: Int, chunkCount: Int, byteCount: Int) {
       self.position = position
       self.depth = depth

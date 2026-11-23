@@ -37,6 +37,7 @@ extension _Demangler {
     /// For a string, `b` is 0, `w` is 1 and `c` is 2
     static let encodingShift: EntryFlags = 8
 
+    /// Whether a kind of argument consumes arguments that were read before `Tf`.
     static func takesArguments(_ code: EntryFlags) -> Bool {
       return code == closure || code == escapingClosure || code == propagatedFunction
         || code == propagatedGlobal || code == propagatedString || code == propagatedStruct
@@ -62,10 +63,12 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return _Demangler.Entry(kind: .none, text: 0)
   }
 
+  /// A generic specialization: `T`, the dropped arguments, and `g` or `B`.
   mutating func readToken_SPEC_GENERIC() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     return readGenericSpecialization((UInt8(ascii: "g"), UInt8(ascii: "B")))
   }
 
+  /// A generic specialization that isn't reabstracted: `T`, the dropped arguments, and `G`.
   mutating func readToken_SPEC_GENERIC_NOT_REABSTRACTED() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     return readGenericSpecialization((UInt8(ascii: "G"), UInt8(ascii: "G")))
   }
@@ -88,6 +91,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return entry
   }
 
+  /// Whether the byte at `p` is a decimal digit.
   @inline(__always)
   private func isDigit(_ p: Int) -> Bool {
     return p < input.count && input[p] >= 0x30 && input[p] <= 0x39
@@ -146,6 +150,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     var entry = _Demangler.Entry(kind: .none, text: 0)
     let byte = input[position]
     position += 1
+    /// Skips `letter` and adds `flag` to the entry's flags if `letter` is next; returns whether it did.
     func more(_ letter: UInt8, _ flag: _Demangler.EntryFlags) -> Bool {
       if position < input.count, input[position] == letter {
         position += 1
@@ -227,6 +232,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     switch code {
       case _Demangler.SpecKind.combination:
         var first = true
+        /// Whether the entry's flags have `flag`.
         func part(_ flag: _Demangler.EntryFlags) -> Bool {
           let has = entry.flags & flag != 0
           return has

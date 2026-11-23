@@ -13,16 +13,19 @@ extension _Demangler {
       unsafe self.buffer = UnsafeBufferPointer(start: nil, count: 0)
     }
 
+    /// A list of the elements of `buffer`, which must outlive the list.
     @unsafe
     init(_ buffer: UnsafeBufferPointer<Element>) {
       unsafe self.buffer = buffer
     }
 
+    /// A list of the elements of `buffer`, which must outlive the list.
     @unsafe
     init(_ buffer: UnsafeMutableBufferPointer<Element>) {
       unsafe self.buffer = UnsafeBufferPointer(buffer)
     }
 
+    /// A list of `count` elements from `start`, which must outlive the list.
     @unsafe
     init(start: UnsafePointer<Element>?, count: Int) {
       unsafe self.buffer = UnsafeBufferPointer(start: start, count: count)
@@ -52,6 +55,7 @@ extension _Demangler {
 extension _Demangler.List: Iterable where Element: ~Copyable {
   typealias BorrowingIterator = Span<Element>.BorrowingIterator
 
+  /// An iterator over the elements, which borrows the list.
   @_lifetime(borrow self)
   func makeBorrowingIterator() -> Span<Element>.BorrowingIterator {
     // The span is made from the same memory as the list, which the iterator borrows
@@ -90,6 +94,7 @@ extension _Demangler {
     let buffer: UnsafeMutableBufferPointer<Element>
     var written = 0
 
+    /// A writer that fills `buffer`, which must have room for every element appended.
     @unsafe
     init(buffer: UnsafeMutableBufferPointer<Element>) {
       unsafe self.buffer = buffer
@@ -113,6 +118,7 @@ extension _Demangler {
   @safe struct Name: ~Copyable {
     let bytes: UnsafeBufferPointer<UInt8>
 
+    /// A name of the bytes in `bytes`, which must outlive it.
     @unsafe
     init(_ bytes: UnsafeBufferPointer<UInt8>) {
       unsafe self.bytes = bytes
@@ -145,6 +151,7 @@ extension _Demangler {
     var depth: Int
     var index: Int
 
+    /// A parameter at the given depth and position.
     init(depth: Int, index: Int) {
       self.depth = depth
       self.index = index

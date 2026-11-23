@@ -18,6 +18,7 @@ extension _Demangler {
 
 @available(SwiftStdlib 6.4, *)
 extension _Demangler.ValueBuilder {
+  /// Says no.
   mutating func isOpaqueReference(address: Address, indirect: Bool) -> Bool {
     return false
   }
@@ -43,6 +44,7 @@ extension _Demangler {
     /// Somewhere to put the values of a list while the builder is called with it
     var valueScratchCount: Int { get set }
     var valueScratchCapacity: Int { get }
+    /// Puts a value at a place in the scratch for values.
     mutating func setScratchValue(_ value: Builder.Value, at index: Int)
     /// The values from `start` to `start + count`, which are valid until the scratch is let go of
     func scratchValues(from start: Int, count: Int) -> List<Builder.Value>
@@ -101,11 +103,13 @@ extension _Demangler {
       self.rawScratchCapacity = rawScratch.count
     }
 
+    /// The value that has the given number, which must have been added.
     func value(at number: Int) -> Builder.Value {
       precondition(number >= 0 && number < valueCount, "no such value")
       return unsafe valuesBase.unsafelyUnwrapped[number]
     }
 
+    /// Keeps a value and returns its number, or returns nil if the room for values is full.
     mutating func addValue(_ value: Builder.Value) -> Int? {
       guard valueCount < valuesCapacity else { return nil }
       unsafe valuesBase.unsafelyUnwrapped[valueCount] = value
@@ -113,17 +117,21 @@ extension _Demangler {
       return valueCount - 1
     }
 
+    /// Puts a value at a place in the scratch for values, which must be in it.
     mutating func setScratchValue(_ value: Builder.Value, at index: Int) {
       precondition(index >= 0 && index < valueScratchCapacity, "no such place in the scratch")
       unsafe valueScratchBase.unsafelyUnwrapped[index] = value
     }
 
+    /// The values in the scratch from `start`, as a list; the range must be in the scratch.
     func scratchValues(from start: Int, count: Int) -> List<Builder.Value> {
       precondition(start >= 0 && count >= 0 && start + count <= valueScratchCapacity, "no such values in the scratch")
       let first = unsafe valueScratchBase.map { unsafe UnsafePointer($0 + start) }
       return unsafe List(start: first, count: count)
     }
 
+    /// Takes room for `count` elements of `T` from the raw scratch and returns a writer for it,
+    /// or nil if there isn't enough.
     mutating func rawWriter<T: ~Copyable>(of type: T.Type, count: Int) -> ListWriter<T>? {
       let units = (MemoryLayout<T>.stride * count + 7) / 8
       guard rawScratchCount + units <= rawScratchCapacity else { return nil }

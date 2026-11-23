@@ -15,6 +15,7 @@ extension _Demangler {
     /// literal, or the start in `Machine.kids` and the number of kids
     var payload: UInt64
 
+    /// Makes a node from its parts.
     init(tag: Tag, length: Int32, payload: UInt64) {
       self.tag = tag
       self.length = length

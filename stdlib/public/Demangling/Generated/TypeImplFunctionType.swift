@@ -17,6 +17,7 @@ extension _Demangler {
     static let isolated: EntryFlags = 4 << 16
     static let leadingParameter: EntryFlags = 8 << 16
 
+    /// The convention of a parameter or yield letter, or nil if it isn't one.
     static func parameterConvention(_ letter: UInt8) -> ImplParameterConvention? {
       switch letter {
         case UInt8(ascii: "i"): return .indirectIn
@@ -36,6 +37,7 @@ extension _Demangler {
       }
     }
 
+    /// The convention of a result or error letter, or nil if it isn't one.
     static func resultConvention(_ letter: UInt8) -> ImplResultConvention? {
       switch letter {
         case UInt8(ascii: "r"): return .indirect
@@ -62,6 +64,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     let saved = save()
     position += 1
 
+    /// Skips `letter` and returns true if it is next in the input; otherwise returns false.
     func next(_ letter: UInt8) -> Bool {
       if position < input.count, input[position] == letter { position += 1; return true }
       return false
@@ -110,6 +113,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     let sendingResult = next(UInt8(ascii: "T"))
 
     // The parameters, the results, the yields and the error
+    /// An entry with no text, the given flags, and the bit that marks it as a piece of the function type.
     func entry(_ flags: _Demangler.EntryFlags) -> _Demangler.Entry {
       var e = _Demangler.Entry(kind: .none, text: 0)
       e.flags = flags | 0x8000_0000
@@ -203,6 +207,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       try collect(popped)
       taken += 1
     }
+    /// The type at `index` in the order that they were in the name, from the types that were popped.
     func typeAt(_ index: Int) -> _Demangler.Entry { return scratch[typesStart + count - 1 - index] }
 
     // What the builder is given
@@ -236,6 +241,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       index += 1
     }
     // The arguments of the substitutions, in the order that they were in the name
+    /// Pushes the values of the entries in `scratch` from `start` to `end`, last first, onto the value scratch
+    /// and returns them as a list, so that they are in the order of the name.
     func values(from start: Int, to end: Int) throws(_Demangler.DemangleError) -> _Demangler.List<Context.Builder.Value> {
       let first = context.valueScratchCount
       var i = end - 1

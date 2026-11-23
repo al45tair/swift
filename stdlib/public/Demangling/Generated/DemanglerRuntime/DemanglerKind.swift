@@ -9,6 +9,7 @@ extension _Demangler {
   struct Kind: RawRepresentable, Hashable, BitwiseCopyable, Sendable {
     var rawValue: UInt8
 
+    /// Makes a kind from its number.
     init(rawValue: UInt8) {
       self.rawValue = rawValue
     }

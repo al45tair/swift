@@ -43,6 +43,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     byteCount += count
   }
 
+  /// The counts of parameters at each depth, as in the machine that makes values, made into the text
+  /// of their names: each has a marker prefix, `, ` goes between the names at one depth, and `><` between depths.
   mutating func readToken_GENERIC_PARAM_COUNTS() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
     guard p < input.count else { return nil }

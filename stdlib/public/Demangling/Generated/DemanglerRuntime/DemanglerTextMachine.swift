@@ -5,6 +5,7 @@ extension _Demangler {
 
   /// What the machine that makes text needs besides what it has: nothing
   struct TextContext {
+    /// Makes the context, which holds nothing.
     init() {}
   }
 }
@@ -66,6 +67,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return textStarts(entry, with: unsafe bytes.span)
   }
 
+  /// Whether the text of an entry starts with the bytes of `other`.
   private func textStarts(_ entry: _Demangler.Entry, with other: Span<UInt8>) -> Bool {
     var offset = 0
     return nodeStarts(entry.text, with: other, offset: &offset) && offset == other.count
@@ -155,6 +157,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     }
   }
 
+  /// Copies `count` bytes; the two ranges must not partly overlap.
   @inline(__always)
   private static func copy(from: UnsafePointer<UInt8>, to: UnsafeMutablePointer<UInt8>, count: Int) {
     if count <= 16 {
@@ -239,6 +242,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     // The byte that comes first of what doesn't fit, to see if it is in the middle of a character
     var cut: UInt8? = nil
     var offset = 0
+    /// Copies up to `count` bytes to the output at `offset`, as far as there is room.
+    /// Records the first byte that doesn't fit, and advances `offset` by `count` regardless.
     func emit(_ from: UnsafePointer<UInt8>, _ count: Int) {
       if offset < capacity {
         let room = Swift.min(count, capacity &- offset)
@@ -256,6 +261,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           input.withUnsafeBufferPointer { input in
             bytes.withUnsafeBufferPointer { bytes in
               let frames = unsafe UnsafeMutableRawPointer(stack.baseAddress.unsafelyUnwrapped).assumingMemoryBound(to: Int32.self)
+              /// Emits the bytes of a node that isn't a list.
               func leaf(_ node: _Demangler.Node) {
                 switch node.tag {
                   case .input: unsafe emit(input.baseAddress.unsafelyUnwrapped + Int(node.payload >> 32), Int(node.length))
@@ -317,6 +323,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return entry.isEmpty ? 0 : 1
   }
 
+  /// The item of an entry at `index`: the entry itself if it isn't a list, or absent if there is no such item.
   func item(_ entry: _Demangler.Entry, _ index: Int) -> _Demangler.Entry {
     if entry.listCount >= 0 {
       return index < entry.listCount ? items[entry.listStart + index] : _Demangler.Entry.absent

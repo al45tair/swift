@@ -215,11 +215,14 @@ static void logGeneratedMangledName(const char *format, ...) {
     fclose(file);
 }
 
+/// Logs the counts of the names that the generated writer wrote and left to the remangler.
 static void reportGeneratedMangledNames() {
   logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
                           generatedMangledNames.load(), generatedMangledNamesLeft.load());
 }
 
+/// Counts a name as written by the generated writer, or as left to the remangler, and registers
+/// the report for the exit of the process the first time.
 static void countGeneratedMangledName(bool written) {
   static bool registered = (atexit(reportGeneratedMangledNames), true);
   (void)registered;

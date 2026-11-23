@@ -18,6 +18,7 @@ extension _Demangler {
     static let isolated: EntryFlags = 4 << 16
     static let leadingParameter: EntryFlags = 8 << 16
 
+    /// The text of a parameter or yield convention letter, or nil if it isn't one.
     static func parameterConvention(_ letter: UInt8) -> StaticString? {
       switch letter {
         case UInt8(ascii: "i"): return "@in"
@@ -37,6 +38,7 @@ extension _Demangler {
       }
     }
 
+    /// The text of a result or error convention letter, or nil if it isn't one.
     static func resultConvention(_ letter: UInt8) -> StaticString? {
       switch letter {
         case UInt8(ascii: "r"): return "@out"
@@ -65,6 +67,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
 
     // The attributes, which are printed as they are read
     let attributeMark = beginText()
+    /// Skips `letter` and returns true if it is next in the input; otherwise returns false.
     func next(_ letter: UInt8) -> Bool {
       if position < input.count, input[position] == letter { position += 1; return true }
       return false
@@ -114,6 +117,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let attributeText = try endText(attributeMark)
 
     // The parameters, the results, the yields and the error
+    /// An entry with no text and the given flags.
     func entry(_ flags: _Demangler.EntryFlags) -> _Demangler.Entry {
       var e = _Demangler.Entry(kind: .none, text: 0)
       e.flags = flags
@@ -203,6 +207,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       try collect(popped)
       taken += 1
     }
+    /// The type at `index` in the order that they are printed, from the types that were popped.
     func typeAt(_ index: Int) -> _Demangler.Entry { return scratch[typesStart + count - 1 - index] }
 
     let mark = beginText()

@@ -2861,6 +2861,8 @@ intptr_t _swift_rt_getStandardDescriptor(uint8_t letter, uintptr_t *result) {
 /// returns if it fails because of that.  It is kept per thread, and is let go of when it is taken.
 static thread_local TypeLookupError *generatedLookupError = nullptr;
 
+/// Keeps the error of a lookup result for the generated lookup to return, and returns true, or
+/// returns false if the result is not an error.
 template <class T>
 static bool noteGeneratedError(TypeLookupErrorOr<T> &result) {
   if (!result.isError())
@@ -2899,6 +2901,8 @@ static intptr_t makeGeneratedBoundGeneric(
   return 0;
 }
 
+/// Makes the metadata of the generic type that has the descriptor `descriptor`, from `count`
+/// arguments, with no parent.  Returns 0 with the metadata, or -1.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_rt_getBoundGeneric(uintptr_t descriptor,
                                    const GeneratedLookupArgument *arguments,
@@ -3751,9 +3755,11 @@ static std::atomic<uint64_t> generatedLookupSpilled{0};
 // How many lookups were made while another was running
 static std::atomic<uint64_t> generatedLookupNested{0};
 
+/// Counts one time that what the generated lookup keeps was moved to the heap.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 void _swift_rt_noteSpill() { generatedLookupSpilled++; }
 
+/// Prints the counts of the generated lookup to stderr.
 static void reportGeneratedLookup() {
   fprintf(stderr,
           "generated metadata lookup: %llu found, %llu left to the C++ lookup, "
@@ -3800,6 +3806,8 @@ static void logSkippedGeneratedLookup(StringRef name, int reason) {
   ::close(fd);
 }
 
+/// Counts a name as found by the generated lookup, or as left to the C++ lookup, and registers
+/// the report for the exit of the process the first time.
 static void countGeneratedLookup(bool found) {
   static bool registered = (atexit(reportGeneratedLookup), true);
   (void)registered;
@@ -4325,6 +4333,8 @@ swift_stdlib_getTypeByMangledNameUntrusted(const char *typeNameStart,
                                     {}, {}).getType().getMetadata();
 }
 
+/// Looks up the pack that a mangled name is for with the C++ demangler.  Fails if the name
+/// can't be demangled or isn't a pack.
 static TypeLookupErrorOr<MetadataPackPointer>
 getTypePackByMangledNameWithCxx(StringRef typeName,
                                 const void *const *origArgumentVector,
@@ -4355,6 +4365,8 @@ getTypePackByMangledNameWithCxx(StringRef typeName,
   return type.getType().getMetadataPack();
 }
 
+/// Looks up the integer that a mangled name is for with the C++ demangler.  Fails if the name
+/// can't be demangled.
 static TypeLookupErrorOr<intptr_t>
 getTypeValueByMangledNameWithCxx(StringRef typeName,
                                 const void *const *origArgumentVector,

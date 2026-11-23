@@ -44,6 +44,7 @@ extension _Demangler {
       set { _listCount = Int16(truncatingIfNeeded: newValue) }
     }
 
+    /// An entry of the given kind and text node, with no flags, prefix or list.
     init(kind: Kind, text: Int32) {
       self.kind = kind
       self._text = Int16(truncatingIfNeeded: text)

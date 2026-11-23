@@ -35,6 +35,7 @@ extension _Demangler {
     /// unless `simplified`, as in the compiler's simplified options.
     var displaysModuleNames: Bool?
 
+    /// Makes options from the given settings.
     init(
       simplified: Bool = false,
       allowsAllocation: Bool = true,
@@ -76,6 +77,7 @@ extension _Demangler {
 
 @available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context == _Demangler.TextContext {
+  /// Reads the whole name, stopping at a NUL and skipping 0xFF padding, and returns what is left on the stack as the result.
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
     while position < input.count {
@@ -136,6 +138,7 @@ private func attempt(
 /// `@__swiftmacro_`, or is the async main entry point
 @available(SwiftStdlib 6.4, *)
 private func hasManglingPrefix(_ name: Span<UInt8>) -> Bool {
+  /// Whether the name begins with `text`.
   func starts(_ text: StaticString) -> Bool {
     let count = text.utf8CodeUnitCount
     guard name.count >= count else { return false }

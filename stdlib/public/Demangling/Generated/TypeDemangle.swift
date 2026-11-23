@@ -4,6 +4,8 @@
 
 @available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Context.Builder: _Demangler.TypeBuilder {
+  /// Reads the whole name, stopping at a NUL and skipping 0xFF padding, and returns what is left on the stack as the result.
+  /// A name that starts with `_Tt` is read as a legacy class name.
   mutating func run() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     position = 0
     // The name that the Objective-C runtime has of a class, in the mangling of Swift 3 and before
@@ -43,6 +45,7 @@ extension _Demangler {
     let values: Int
     let valueScratch: Int
 
+    /// Works out each size from the length of the name, times `scale`.
     init(nameLength n: Int, scale: Int) {
       stack = scale * (8 + n / 8)
       table = scale * (10 + n / 6)
@@ -107,6 +110,7 @@ extension _Demangler {
 // of 100 bytes is 6 entries of the stack, 18 of the table, 21 nodes and 137 bytes of text).  Each is
 // in a function of its own, so that the frame of a lookup has only the room that its name asks for.
 
+/// A go at a name with the smallest of the three sizes of room, which is on the stack.
 @inline(never)
 @available(SwiftStdlib 6.4, *)
 private func demangleSmall<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
@@ -128,6 +132,7 @@ private func demangleSmall<Builder: _Demangler.TypeBuilder, Memory: _Demangler.D
     nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
 }
 
+/// A go at a name with the middle of the three sizes of room, which is on the stack.
 @inline(never)
 @available(SwiftStdlib 6.4, *)
 private func demangleMedium<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
@@ -149,6 +154,7 @@ private func demangleMedium<Builder: _Demangler.TypeBuilder, Memory: _Demangler.
     nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
 }
 
+/// A go at a name with the largest of the three sizes of room, which is on the stack.
 @inline(never)
 @available(SwiftStdlib 6.4, *)
 private func demangleLarge<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
@@ -301,6 +307,7 @@ extension _Demangler {
   }
 }
 
+/// Makes a machine over the room that it is given, reads the name, and returns the value that the name says.
 @available(SwiftStdlib 6.4, *)
 private func attempt<Builder: _Demangler.TypeBuilder, Memory: _Demangler.DemanglerMemory>(
   _ name: Span<UInt8>,

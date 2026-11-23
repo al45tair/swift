@@ -33,6 +33,7 @@ extension _Demangler {
     var method: WriterMethod
     var arguments: [WriterValue]
 
+    /// A call of `method` with the given arguments.
     init(method: WriterMethod, arguments: [WriterValue]) {
       self.method = method
       self.arguments = arguments
@@ -86,6 +87,7 @@ extension _Demangler {
     /// Whether the operand's rule makes lists, so that its value is the list that is left
     var listRule: Bool
 
+    /// An element with the given operand and flags.
     init(operand: Int, spread: Bool, repeated: Bool, listRule: Bool) {
       self.operand = operand
       self.spread = spread
@@ -115,6 +117,7 @@ extension _Demangler {
     /// With `substitutes $s`, the slot of the value that is the substitution, in place of the production's own
     var substituteSlot: Int?
 
+    /// A production of `rule` with the given build, items and flags.
     init(
       rule: WriterRule, build: WriterBuild, items: [WriterItem], substitutes: Bool, specificity: Int,
       substituteSlot: Int? = nil
@@ -141,6 +144,7 @@ extension _Demangler {
     /// The same for the second set of known types, which `knownType(.second(...))` makes
     var secondStandardTypes: [String: WriterTag]
 
+    /// A table made of the given productions, producers and known types.
     init(
       productions: [[WriterProduction]], enumerations: Set<WriterRule>,
       producers: [Set<WriterMethod>], standardTypes: [String: WriterTag],
@@ -171,6 +175,7 @@ extension _Demangler {
     var lastNumSubsts = 0
     var lastIsStandard = false
 
+    /// A writer for the tree `nodes`, using `table`.
     init(nodes: [WriterNode], table: WriterTable) {
       self.nodes = nodes
       self.table = table
@@ -182,6 +187,7 @@ extension _Demangler {
       return failed ? nil : out
     }
 
+    /// Records that writing failed, and keeps the message of the first failure.
     private mutating func fail(_ message: String) {
       if !failed { problem = message }
       failed = true
@@ -207,6 +213,7 @@ extension _Demangler {
 
     // MARK: Matching
 
+    /// Whether a value has the shape of a pattern, and if so, records in `bound` what each operand and slot is.
     private func matches(
       _ pattern: WriterPattern, _ value: WriterValue, _ bound: inout [Int: WriterValue]
     ) -> Bool {
@@ -301,6 +308,7 @@ extension _Demangler {
       }
     }
 
+    /// Whether a value is a node of the tree.
     private func isValue(_ value: WriterValue) -> Bool {
       if case .value = value { return true }
       return false
@@ -379,6 +387,8 @@ extension _Demangler {
 
     // MARK: Writing
 
+    /// Writes a value as a rule or a token, by choosing the production that writes it.
+    /// A value that stands for several items is written as one, or as a tuple.  Fails if nothing writes it.
     private mutating func serialize(_ value: WriterValue, as source: WriterSource) {
       if failed { return }
       switch source {
@@ -491,6 +501,8 @@ extension _Demangler {
       return .value(nodes.count - 1)
     }
 
+    /// Writes the items of a production for the operands that were found, using a substitution
+    /// instead if the value was written before, and records the value as one that can be substituted.
     private mutating func write(
       _ production: WriterProduction, _ bound: [Int: WriterValue], _ value: WriterValue
     ) {
@@ -571,6 +583,7 @@ extension _Demangler {
 
     // MARK: Tokens
 
+    /// Whether a token can write a value, by what kind of value it is.
     private func tokenCanWrite(_ token: WriterToken, _ value: WriterValue) -> Bool {
       switch token {
         case .natural, .naturalZero, .indexValue, .indexNumber, .index, .conformanceIndex, .inverseKind:
@@ -587,6 +600,8 @@ extension _Demangler {
       }
     }
 
+    /// Writes the text of a token for a value: a number, an index, a generic parameter or its counts.
+    /// Fails for a token or value that isn't handled.
     private mutating func writeToken(_ token: WriterToken, _ value: WriterValue) {
       switch (token, value) {
         case (.natural, .integer(let n)), (.naturalZero, .integer(let n)):
@@ -630,12 +645,17 @@ extension _Demangler {
 
     // MARK: Substitutions
 
+    /// Whether the byte is an ASCII decimal digit.
     private func isDigit(_ c: UInt8) -> Bool { return c >= 48 && c <= 57 }
 
+    /// Writes an index: `_` for 0, and otherwise the number that is one less, and `_`.
     private mutating func mangleIndex(_ value: Int) {
       if value == 0 { out.append(UInt8(ascii: "_")) } else { out += Array("\(value - 1)_".utf8) }
     }
 
+    /// Writes a substitution letter as part of the run of substitutions that came just before, if the letter
+    /// can be merged with it: the same letter again gets a count, and another letter makes a word of the run.
+    /// Returns false, and starts a new run, if it can't, in which case the caller writes the letter.
     private mutating func tryMerge(_ subst: UInt8, standard: Bool) -> Bool {
       if lastNumSubsts > 0, lastNumSubsts < 2048, out.count == lastSubstPosition + lastSubstSize,
         lastIsStandard == standard
@@ -669,6 +689,7 @@ extension _Demangler {
       return false
     }
 
+    /// Writes a reference to an earlier substitution with this key, and returns true, or returns false if there isn't one.
     private mutating func trySubstitution(_ key: String) -> Bool {
       guard let index = substitutions.firstIndex(of: key) else { return false }
       if index >= 26 {
@@ -686,13 +707,17 @@ extension _Demangler {
 
     // MARK: Identifiers
 
+    /// Whether a byte can start a word of an identifier: not a digit, `_` or NUL.
     private func isWordStart(_ c: UInt8) -> Bool { return !isDigit(c) && c != UInt8(ascii: "_") && c != 0 }
+    /// Whether the byte is an ASCII capital letter.
     private func isUpper(_ c: UInt8) -> Bool { return c >= 65 && c <= 90 }
+    /// Whether a word ends before `c`, which is `_`, NUL, or a capital after a byte that isn't one.
     private func isWordEnd(_ c: UInt8, _ previous: UInt8) -> Bool {
       if c == UInt8(ascii: "_") || c == 0 { return true }
       return !isUpper(previous) && isUpper(c)
     }
 
+    /// Writes an identifier, or a reference to it if it was written before, and records it for later.
     private mutating func writeIdentifierWithSubstitution(_ string: String) {
       let k = "I:" + string
       if trySubstitution(k) { return }
@@ -714,7 +739,9 @@ extension _Demangler {
         }
         codePoints.append(value)
       }
+      /// The letter for a digit of 0 to 35: `a` to `z`, then `A` to `J`.
       func digit(_ d: Int) -> UInt8 { return d < 26 ? UInt8(ascii: "a") + UInt8(d) : UInt8(ascii: "A") + UInt8(d - 26) }
+      /// Adjusts the bias after a number is encoded, as RFC 3492 section 6.1 says.
       func adapt(_ delta: Int, _ points: Int, _ first: Bool) -> Int {
         var delta = first ? delta / damp : delta / 2
         delta += delta / points
@@ -767,6 +794,8 @@ extension _Demangler {
       return result
     }
 
+    /// Writes an identifier: its length and bytes, with a word that was seen before replaced by a letter.
+    /// One that has characters that aren't ASCII is written as `00`, the length, and the Punycode.
     private mutating func writeIdentifier(_ string: String) {
       let ident = Array(string.utf8)
       if ident.contains(where: { $0 >= 0x80 }) {

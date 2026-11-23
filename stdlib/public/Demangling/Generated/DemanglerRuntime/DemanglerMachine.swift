@@ -35,6 +35,7 @@ extension _Demangler {
     /// `?module-names`: write the module that something is in
     var moduleNames = true
 
+    /// Makes options from the given settings.
     init(
       simplified: Bool = false, retroactive: Bool = false, sugar: Bool = false,
       stdlibModule: Bool = true, objcModule: Bool = true, debuggerModule: Bool = true,
@@ -111,6 +112,7 @@ extension _Demangler {
     /// What the mode needs besides this
     var context: Context
 
+    /// Makes a machine that reads `input` and keeps its state in the given arrays.
     @_lifetime(copy input, copy hidingModule, copy stack, copy table, copy items, copy scratch, copy nodes, copy kids, copy chunks, copy words, copy bytes)
     init(
       input: Span<UInt8>,
@@ -152,6 +154,7 @@ extension _Demangler {
       self.nodes[0] = Node.empty
     }
 
+    /// Records where the machine is, to go back to with `restore`.
     func save() -> Saved {
       return Saved(position: position, depth: depth, itemsCount: itemsCount,
                    scratchCount: scratchCount, tableCount: tableCount,
@@ -159,6 +162,7 @@ extension _Demangler {
                    byteCount: byteCount)
     }
 
+    /// Goes back to a recorded place, dropping what was added since, including words found in chunks that are gone.
     mutating func restore(_ saved: Saved) {
       position = saved.position
       depth = saved.depth
@@ -185,6 +189,7 @@ extension _Demangler {
       return unsafe inputBase.unsafelyUnwrapped[i]
     }
 
+    /// Whether the input has `text` at the position.
     @inline(__always)
     func matches(_ text: StaticString) -> Bool {
       let count = text.utf8CodeUnitCount
@@ -200,6 +205,7 @@ extension _Demangler {
       return true
     }
 
+    /// Skips `text` and returns true if the input has it at the position; otherwise returns false.
     @inline(__always)
     mutating func consume(_ text: StaticString) -> Bool {
       guard matches(text) else { return false }
@@ -225,6 +231,7 @@ extension _Demangler {
       return kidCount
     }
 
+    /// Adds a node to the text that is being made; throws if there is no room.
     @inline(__always)
     mutating func appendKid(_ node: Int32) throws(DemangleError) {
       guard kidCount < kids.count else { throw .nodesFull(position: position) }
@@ -232,6 +239,7 @@ extension _Demangler {
       kidCount += 1
     }
 
+    /// Adds the text of `entry`, if it has any, to the text that is being made.
     @inline(__always)
     mutating func append(_ entry: Entry) throws(DemangleError) {
       if entry.text != 0 {
@@ -240,6 +248,7 @@ extension _Demangler {
       }
     }
 
+    /// Adds a literal to the text that is being made; throws if there is no room.
     @inline(__always)
     mutating func append(_ text: StaticString) throws(DemangleError) {
       let count = text.utf8CodeUnitCount
@@ -269,6 +278,7 @@ extension _Demangler {
       return Int32(truncatingIfNeeded: id)
     }
 
+    /// Pushes an entry on the stack; throws if the stack is full.
     @inline(__always)
     mutating func push(_ entry: Entry) throws(DemangleError) {
       guard depth < stack.count else { throw .stackFull(position: position) }
@@ -287,6 +297,7 @@ extension _Demangler {
       }
     }
 
+    /// Adds an entry to the table of substitutions.
     mutating func addSubstitution(_ entry: Entry) throws(DemangleError) {
       try appendSubstitution(entry)
     }
@@ -297,12 +308,14 @@ extension _Demangler {
       try appendSubstitution(entry)
     }
 
+    /// Adds an entry to the table of substitutions; throws if the table is full.
     mutating func appendSubstitution(_ entry: Entry) throws(DemangleError) {
       guard tableCount < table.count else { throw .tableFull(position: position) }
       unsafe table[unchecked: tableCount] = entry
       tableCount += 1
     }
 
+    /// Adds an entry to the items, which are where lists are kept; throws if there is no room.
     mutating func appendItem(_ entry: Entry) throws(DemangleError) {
       guard itemsCount < items.count else { throw .listsFull(position: position) }
       unsafe items[unchecked: itemsCount] = entry

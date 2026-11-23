@@ -115,6 +115,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// An entry for a value that the builder made, which is kept; throws if there isn't one.
+  /// The entry has the given variant, and the number of nominal types it is in as its flags.
   private mutating func legacyEntry(
     _ value: Context.Builder.Value?, variant: UInt16, depth: Int = 1
   ) throws(_Demangler.DemangleError) -> _Demangler.Entry {
@@ -124,10 +126,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return entry
   }
 
+  /// The next byte, or nil at the end of the input.
   private func legacyPeek() -> UInt8? {
     return position < input.count ? input[position] : nil
   }
 
+  /// Reads a decimal number; throws if there isn't a digit, or if the number is 1 << 24 or more.
   private mutating func legacyNatural() throws(_Demangler.DemangleError) -> Int {
     guard let first = legacyPeek(), first >= UInt8(ascii: "0"), first <= UInt8(ascii: "9") else {
       throw .unknownOperator(position: position)
@@ -203,10 +207,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// number of something that was written before
   private mutating func legacySubstitution() throws(_Demangler.DemangleError) -> _Demangler.Entry {
     guard let byte = legacyPeek() else { throw .truncated(position: position) }
+    /// Skips the letter and makes the entry for a type that the builder knows by kind.
     func known(_ kind: _Demangler.KnownTypeKind) throws(_Demangler.DemangleError) -> _Demangler.Entry {
       position += 1
       return try legacyEntry(context.builder.knownType(kind), variant: Self.legacyNominal)
     }
+    /// Skips the letter and makes the entry for a type with the given name in the `Swift` module.
     func standard(_ kind: _Demangler.NominalKind, _ name: StaticString) throws(_Demangler.DemangleError) -> _Demangler.Entry {
       position += 1
       let module = try legacyEntry(context.builder.module(name: staticName("Swift")), variant: Self.legacyModule)
