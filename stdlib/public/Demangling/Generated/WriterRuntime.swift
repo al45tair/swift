@@ -221,8 +221,6 @@ extension _Demangler {
 
     /// What was written that a later write can be a substitution of, in the order that they were
     var substitutions: [Substituted] = []
-    /// The hash of each node, which is 0 for one that hasn't one yet
-    var nodeHashes: [UInt64] = []
     var words: [(start: Int, length: Int)] = []
     // The merging of substitutions that follow each other
     var lastSubstPosition = 0
@@ -237,7 +235,6 @@ extension _Demangler {
       out.reserveCapacity(128)
       substitutions.reserveCapacity(16)
       words.reserveCapacity(8)
-      nodeHashes = Array(repeating: 0, count: nodes.count + 4)
     }
 
     /// The name that the node says, as a type
@@ -254,47 +251,11 @@ extension _Demangler {
 
     // MARK: Keys
 
-    /// A value that was written, with its hash, which is what a later one is compared with
+    /// A value that was written, which is what a later one is compared with
     struct Substituted {
-      var hash: UInt64
       var value: WriterValue
       /// Whether it is the text of an identifier, which is not the same as a name in a node
       var isIdentifier: Bool
-    }
-
-    /// A hash of a value that is the same for values that are the same, which are what `same` says.
-    private mutating func hash(_ value: WriterValue) -> UInt64 {
-      func mix(_ h: UInt64, _ x: UInt64) -> UInt64 {
-        return (h ^ x) &* 0x0000_0100_0000_01B3 &+ (h >> 29)
-      }
-      switch value {
-        case .value(let index):
-          if index < nodeHashes.count, nodeHashes[index] != 0 { return nodeHashes[index] }
-          let node = nodes[index]
-          var h = mix(0xCBF2_9CE4_8422_2325, UInt64(node.method.rawValue))
-          for argument in node.arguments { h = mix(h, hash(argument)) }
-          h |= 1
-          if nodeHashes.count <= index { nodeHashes += Array(repeating: 0, count: nodes.count - nodeHashes.count + 1) }
-          nodeHashes[index] = h
-          return h
-        case .name(let name):
-          var h: UInt64 = 0x11
-          for byte in name.utf8 { h = mix(h, UInt64(byte)) }
-          return h
-        case .integer(let number): return mix(0x22, UInt64(bitPattern: Int64(number)))
-        case .boolean(let flag): return flag ? 0x33 : 0x34
-        case .caseName(let tag): return mix(0x44, UInt64(tag.rawValue))
-        case .data(let tag, let values):
-          var h = mix(0x55, UInt64(tag.rawValue))
-          for element in values { h = mix(h, hash(element)) }
-          return h
-        case .list(let values):
-          var h: UInt64 = 0x66
-          for element in values { h = mix(h, hash(element)) }
-          return h
-        case .optional(let wrapped):
-          return wrapped.map { mix(0x77, hash($0)) } ?? 0x78
-      }
     }
 
     /// Whether two values say the same, which is that their nodes have the same method and the same arguments
@@ -331,7 +292,7 @@ extension _Demangler {
 
     /// A value that a later write can be a substitution of
     mutating func substituted(_ value: WriterValue, isIdentifier: Bool = false) -> Substituted {
-      return Substituted(hash: hash(value), value: value, isIdentifier: isIdentifier)
+      return Substituted(value: value, isIdentifier: isIdentifier)
     }
 
     /// What a value is, for finding that it was written before
@@ -875,7 +836,7 @@ extension _Demangler {
     mutating func trySubstitution(_ key: Substituted) -> Bool {
       var found: Int? = nil
       for (position, entry) in substitutions.enumerated()
-      where entry.hash == key.hash && entry.isIdentifier == key.isIdentifier && same(entry.value, key.value) {
+      where entry.isIdentifier == key.isIdentifier && same(entry.value, key.value) {
         found = position
         break
       }
@@ -1042,8 +1003,10 @@ extension _Demangler {
       }
       if !replacements.isEmpty { out.append(UInt8(ascii: "0")) }
       var at = 0
-      replacements.append((ident.count, -1))
-      for (n, replacement) in replacements.enumerated() {
+      // One more than the replacements: the end of the identifier, which replaces nothing
+      let replacementCount = replacements.count
+      for n in 0...replacementCount {
+        let replacement = n < replacementCount ? replacements[n] : (position: ident.count, index: -1)
         if at < replacement.position {
           appendNumber(replacement.position - at)
           var first = true
@@ -1059,7 +1022,7 @@ extension _Demangler {
         }
         if replacement.index >= 0 {
           at += words[replacement.index].length
-          if n < replacements.count - 2 {
+          if n < replacementCount - 1 {
             out.append(UInt8(replacement.index) + UInt8(ascii: "a"))
           } else {
             out.append(UInt8(replacement.index) + UInt8(ascii: "A"))
