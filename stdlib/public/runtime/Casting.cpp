@@ -43,6 +43,7 @@
 #endif
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdarg>
 #include <cstdio>
@@ -199,6 +200,16 @@ swift::swift_getTypeName(const Metadata *type, bool qualified) {
 
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
 static std::atomic<unsigned long long> generatedMangledNames{0}, generatedMangledNamesLeft{0};
+/// With the mode at 3, the time that the generated writer and the remangler took, for the names
+/// that both made, and how many there were
+static std::atomic<unsigned long long> generatedNanoseconds{0}, remanglerNanoseconds{0}, timedNames{0};
+
+/// The time now, in nanoseconds
+static unsigned long long nowNanoseconds() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
 
 /// A line for the file that SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG names, if it does, or for stderr.
 __attribute__((format(printf, 1, 2)))
@@ -219,6 +230,9 @@ static void logGeneratedMangledName(const char *format, ...) {
 static void reportGeneratedMangledNames() {
   logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
                           generatedMangledNames.load(), generatedMangledNamesLeft.load());
+  if (auto timed = timedNames.load())
+    logGeneratedMangledName("mangling %llu names: the generated writer took %llu ns each, the remangler %llu ns each\n",
+                            timed, generatedNanoseconds.load() / timed, remanglerNanoseconds.load() / timed);
 }
 
 /// Counts a name as written by the generated writer, or as left to the remangler, and registers
@@ -271,8 +285,10 @@ swift::swift_getMangledTypeName(const Metadata *type) {
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
     auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME();
     const char *why = nullptr;
+    unsigned long long generatedStart = mode >= 3 ? nowNanoseconds() : 0;
     if (mode)
       generated = _swift_generatedMangledName(demangling, name, &why);
+    unsigned long long generatedTime = mode >= 3 ? nowNanoseconds() - generatedStart : 0;
     if (mode >= 3) {
       countGeneratedMangledName(generated);
       if (!generated)
@@ -282,7 +298,13 @@ swift::swift_getMangledTypeName(const Metadata *type) {
     constexpr unsigned mode = 0;
 #endif
     if (!generated || mode >= 2) {
+      unsigned long long remanglerStart = mode >= 3 ? nowNanoseconds() : 0;
       auto mangling = Demangle::mangleNode(demangling, Mangle::ManglingFlavor::Default);
+      if (mode >= 3 && generated) {
+        remanglerNanoseconds += nowNanoseconds() - remanglerStart;
+        generatedNanoseconds += generatedTime;
+        timedNames++;
+      }
       if (!mangling.isSuccess())
         return TypeNamePair{NULL, 0};
       if (generated && name != mangling.result()) {
