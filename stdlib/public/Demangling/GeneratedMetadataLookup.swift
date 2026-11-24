@@ -1586,14 +1586,18 @@ private struct MetadataBuilder: _Demangler.SimpleTypeBuilder {
     }
   }
 
-  /// Makes an integer type argument.
+  /// Makes an integer type argument.  The reader gives the 64 bits of the number, so one that is more than an `Int` can be
+  /// has its high bit set, and isn't made.
   mutating func integerType(_ value: Int) -> BuiltValue? {
+    guard value >= 0 else { return decline(.invalid) }
     return .integer(value)
   }
 
-  /// Makes a negative integer type argument from the magnitude `value`.
-  mutating func negativeIntegerType(_ value: Int) -> BuiltValue? {
-    return .integer(-value)
+  /// Makes a negative integer type argument from its magnitude, which are the 64 bits that the reader gives: the magnitude of
+  /// the least `Int` has its high bit set, and is the only one that does that and is made.
+  mutating func negativeIntegerType(_ magnitude: Int) -> BuiltValue? {
+    guard magnitude >= 0 || magnitude == Int.min else { return decline(.invalid) }
+    return .integer(Int(bitPattern: 0 &- UInt(bitPattern: magnitude)))
   }
 
   /// The metadata of a generic type, from its descriptor and arguments

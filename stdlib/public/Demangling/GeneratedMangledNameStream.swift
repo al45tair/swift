@@ -340,6 +340,17 @@ private struct StreamWriter: ~Copyable {
     append(UInt8(ascii: "0") + UInt8(truncatingIfNeeded: number % 10))
   }
 
+  /// Writes the digits of a number that has no sign.
+  mutating func appendNumber(_ number: UInt) {
+    if number >= 10 { appendNumber(number / 10) }
+    append(UInt8(ascii: "0") + UInt8(truncatingIfNeeded: number % 10))
+  }
+
+  /// Writes an index: `_` for 0, and otherwise the number that is one less, and `_`.
+  mutating func appendIndex(_ value: UInt) {
+    if value == 0 { append(UInt8(ascii: "_")) } else { appendNumber(value - 1); append(UInt8(ascii: "_")) }
+  }
+
   /// Writes an index: `_` for 0, and otherwise the number that is one less, and `_`.
   mutating func appendIndex(_ value: Int) {
     if value == 0 { append(UInt8(ascii: "_")) } else { appendNumber(value - 1); append(UInt8(ascii: "_")) }
@@ -1276,14 +1287,15 @@ private struct StreamWriter: ~Copyable {
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
-  /// A number as the argument of a generic type: `$` and its index, or `$n` and the index of what it is without its sign.
-  mutating func integer(_ value: Int) {
+  /// A number as the argument of a generic type: `$` and its index, or `$n` and the index of what it is without its sign.  The
+  /// magnitude is unsigned, as that of the least `Int` doesn't fit in one.
+  mutating func integer(magnitude: UInt, negative: Bool) {
     let before = state()
-    append(value < 0 ? StreamText.negativeIntegerLetters : StreamText.integerLetters)
-    appendIndex(value < 0 ? -value : value)
-    let low = Int32(truncatingIfNeeded: value)
-    let high = Int32(truncatingIfNeeded: value >> 32)
-    let id = cons(13, low, high, count: 3)
+    append(negative ? StreamText.negativeIntegerLetters : StreamText.integerLetters)
+    appendIndex(magnitude)
+    let low = Int32(truncatingIfNeeded: magnitude)
+    let high = Int32(truncatingIfNeeded: magnitude >> 32)
+    let id = cons(13, low, high, negative ? 1 : 0, count: 4)
     if StreamText.substitutesInteger { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -1383,11 +1395,11 @@ private struct StreamWriter: ~Copyable {
           guard let elementCount = next() else { return false }
           pack(count: Int(elementCount))
         case .integer:
-          guard let value = next() else { return false }
-          integer(Int(bitPattern: value))
+          guard let magnitude = next() else { return false }
+          integer(magnitude: magnitude, negative: false)
         case .negativeInteger:
           guard let magnitude = next() else { return false }
-          integer(-Int(bitPattern: magnitude))
+          integer(magnitude: magnitude, negative: true)
         case .emptyResult:
           emptyResult()
         case .parameterModifiers:

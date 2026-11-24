@@ -1632,8 +1632,9 @@ struct GeneratedReplay {
       ops.push_back(node->getIndex());
       return;
     case Node::Kind::NegativeInteger:
+      // The index is the number, and so the magnitude is what it is when it is negated, without overflowing for the least
       ops.push_back(OpNegativeInteger);
-      ops.push_back(-(intptr_t)node->getIndex());
+      ops.push_back(0 - (uintptr_t)node->getIndex());
       return;
     case Node::Kind::BuiltinTypeName:
       if (!node->hasText())
@@ -2004,8 +2005,9 @@ struct GeneratedWalker : GeneratedReplay {
     case GenericParamKind::Value: {
       auto value = argument.getValue();
       if (value < 0) {
+        // The magnitude of the least value doesn't fit in the same type, which is why it is unsigned
         ops.push_back(OpNegativeInteger);
-        ops.push_back((uintptr_t)(-value));
+        ops.push_back(0 - (uintptr_t)value);
       } else {
         ops.push_back(OpInteger);
         ops.push_back((uintptr_t)value);

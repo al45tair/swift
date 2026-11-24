@@ -31,6 +31,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) {
       start_n = p
@@ -39,11 +41,22 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
-    let value = has_n ? number_n + 2 : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(2)
+    guard !offsetOverflow else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? offsetValue : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -54,6 +67,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) {
       start_n = p
@@ -62,11 +77,22 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
-    let value = has_n ? number_n + 1 : 0
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(1)
+    guard !offsetOverflow else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? offsetValue : 0
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -77,6 +103,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) {
       start_n = p
@@ -87,11 +115,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, (input[p] >= 0x41 && input[p] <= 0x5a) else { return nil }
     p += 1
-    let value = has_n ? number_n : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? exact_n : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -166,6 +203,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) {
       start_n = p
@@ -176,11 +215,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, (input[p] >= 0x61 && input[p] <= 0x7a) else { return nil }
     p += 1
-    let value = has_n ? number_n : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? exact_n : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -748,7 +796,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func materialize_DeclName(_ e: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.DeclName {
     switch e.variant {
     case 0: return .plain(name: try name(recipeItem(e, 0)))
-    case 1: return .local(name: try name(recipeItem(e, 0)), index: integerValue(recipeItem(e, 1)))
+    case 1: return .local(name: try name(recipeItem(e, 0)), index: try integerValue(recipeItem(e, 1)))
     case 2: return .`private`(name: try name(recipeItem(e, 0)), discriminator: try name(recipeItem(e, 1)))
     case 3: return .related(name: try name(recipeItem(e, 0)), discriminator: try name(recipeItem(e, 1)))
     default: throw .unsupported(position: position)
@@ -813,9 +861,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     switch e.variant {
     case 0: return .constructor(allocating: (recipeItem(e, 0).kind != .none), labels: try materializeList_Label(recipeItem(e, 1)), type: try valueOf(recipeItem(e, 2)), file: (recipeItem(e, 3).kind == .none ? nil : try name(recipeItem(e, 3))))
     case 1: return .genericConstructor(allocating: (recipeItem(e, 0).kind != .none), labels: try materializeList_Label(recipeItem(e, 1)), type: try valueOf(recipeItem(e, 2)), signature: try valueOf(recipeItem(e, 3)), file: (recipeItem(e, 4).kind == .none ? nil : try name(recipeItem(e, 4))))
-    case 2: return .closure(type: try valueOf(recipeItem(e, 0)), index: integerValue(recipeItem(e, 1)))
-    case 3: return .implicitClosure(type: try valueOf(recipeItem(e, 0)), index: integerValue(recipeItem(e, 1)))
-    case 4: return .defaultArgument(index: integerValue(recipeItem(e, 0)))
+    case 2: return .closure(type: try valueOf(recipeItem(e, 0)), index: try integerValue(recipeItem(e, 1)))
+    case 3: return .implicitClosure(type: try valueOf(recipeItem(e, 0)), index: try integerValue(recipeItem(e, 1)))
+    case 4: return .defaultArgument(index: try integerValue(recipeItem(e, 0)))
     case 5: return .discoverableAttributeGenerator(entity: try valueOf(recipeItem(e, 0)))
     case 6: return .variableInitializer
     case 7: return .propertyWrapperBackingInitializer
@@ -826,8 +874,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 12: return .destructor
     case 13: return .ivarDestroyer
     case 14: return .ivarInitializer
-    case 15: return .outlinedVariable(index: integerValue(recipeItem(e, 0)))
-    case 16: return .outlinedReadOnlyObject(index: integerValue(recipeItem(e, 0)))
+    case 15: return .outlinedVariable(index: try integerValue(recipeItem(e, 0)))
+    case 16: return .outlinedReadOnlyObject(index: try integerValue(recipeItem(e, 0)))
     case 17: return .function(name: try materialize_DeclName(recipeItem(e, 0)), labels: try materializeList_Label(recipeItem(e, 1)), signature: try materialize_FunctionSignature(recipeItem(e, 2)), generic: (recipeItem(e, 3).kind == .none ? nil : try valueOf(recipeItem(e, 3))))
     case 18: return .subscriptDeclaration(labels: try materializeList_Label(recipeItem(e, 0)), type: try valueOf(recipeItem(e, 1)), file: (recipeItem(e, 2).kind == .none ? nil : try name(recipeItem(e, 2))), accessor: try materialize_Accessor(recipeItem(e, 3)))
     case 19: return .genericSubscript(labels: try materializeList_Label(recipeItem(e, 0)), type: try valueOf(recipeItem(e, 1)), signature: try valueOf(recipeItem(e, 2)), file: (recipeItem(e, 3).kind == .none ? nil : try name(recipeItem(e, 3))), accessor: try materialize_Accessor(recipeItem(e, 4)))
@@ -1354,9 +1402,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 3: return .`class`
     case 4: return .nativeClass
     case 5: return .exactSizeAndAlignment(try materialize_LayoutSizeAndAlignment(recipeItem(e, 0)))
-    case 6: return .exactSize(integerValue(recipeItem(e, 0)))
+    case 6: return .exactSize(try integerValue(recipeItem(e, 0)))
     case 7: return .atMostSizeAndAlignment(try materialize_LayoutSizeAndAlignment(recipeItem(e, 0)))
-    case 8: return .atMostSize(integerValue(recipeItem(e, 0)))
+    case 8: return .atMostSize(try integerValue(recipeItem(e, 0)))
     case 9: return .unknown
     case 10: return .bridgeObject
     case 11: return .trivialStride
@@ -1378,7 +1426,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   mutating func materialize_LayoutSizeAndAlignment(_ e: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.LayoutSizeAndAlignment {
     switch e.variant {
-    case 0: return _Demangler.LayoutSizeAndAlignment(size: integerValue(recipeItem(e, 0)), alignment: integerValue(recipeItem(e, 1)))
+    case 0: return _Demangler.LayoutSizeAndAlignment(size: try integerValue(recipeItem(e, 0)), alignment: try integerValue(recipeItem(e, 1)))
     default: throw .unsupported(position: position)
     }
   }
@@ -1506,7 +1554,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   mutating func materialize_Requirement(_ e: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Requirement<Context.Builder.Value> {
     switch e.variant {
     case 0: return .conforms(subject: try valueOf(recipeItem(e, 0)), protocol: try valueOf(recipeItem(e, 1)))
-    case 1: return .inverse(subject: try valueOf(recipeItem(e, 0)), kind: integerValue(recipeItem(e, 1)))
+    case 1: return .inverse(subject: try valueOf(recipeItem(e, 0)), kind: try integerValue(recipeItem(e, 1)))
     case 2: return .baseClass(subject: try valueOf(recipeItem(e, 0)), class: try valueOf(recipeItem(e, 1)))
     case 3: return .sameType(subject: try valueOf(recipeItem(e, 0)), other: try valueOf(recipeItem(e, 1)))
     case 4: return .layout(subject: try valueOf(recipeItem(e, 0)), constraint: try materialize_LayoutConstraint(recipeItem(e, 1)))
@@ -1529,7 +1577,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   mutating func materialize_RetroactiveConformance(_ e: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.RetroactiveConformance<Context.Builder.Value> {
     switch e.variant {
-    case 0: return _Demangler.RetroactiveConformance(conformance: try materialize_AnyProtocolConformance(recipeItem(e, 0)), index: integerValue(recipeItem(e, 1)))
+    case 0: return _Demangler.RetroactiveConformance(conformance: try materialize_AnyProtocolConformance(recipeItem(e, 0)), index: try integerValue(recipeItem(e, 1)))
     default: throw .unsupported(position: position)
     }
   }
@@ -6093,7 +6141,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     result.flags |= o2.flags
     if result.place == 0 { result.place = o2.place }
     if result.prefix == 0 { result.prefix = o2.prefix }
-    runCount = integerValue(o1)
+    runCount = integerCount(o1)
     return result
   }
 
@@ -6195,7 +6243,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.rawPointer)), count: integerValue(o1)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.rawPointer)), count: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6207,7 +6255,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.word)), count: integerValue(o1)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.word)), count: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6219,7 +6267,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.nativeObject)), count: integerValue(o1)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.nativeObject)), count: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6231,7 +6279,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.unknownObject)), count: integerValue(o1)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtin(.unknownObject)), count: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6297,7 +6345,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinFloat(bits: integerValue(o1)))
+    let made = try need(context.builder.builtinFloat(bits: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6309,7 +6357,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o1 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o1
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinInteger(bits: integerValue(o1)))
+    let made = try need(context.builder.builtinInteger(bits: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6388,7 +6436,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o2 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o2
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtinInteger(bits: integerValue(o1))), count: integerValue(o2)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtinInteger(bits: try integerValue(o1))), count: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6404,7 +6452,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o2 = try readToken_NATURAL() else { restore(saved); return nil }
     _ = o2
     guard consume("_") else { restore(saved); return nil }
-    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtinFloat(bits: integerValue(o1))), count: integerValue(o2)))
+    let made = try need(context.builder.builtinVector(element: try need(context.builder.builtinFloat(bits: try integerValue(o1))), count: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6442,7 +6490,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("$n") else { restore(saved); return nil }
     guard let o1 = try readToken_INDEX_VALUE() else { restore(saved); return nil }
     _ = o1
-    let made = try need(context.builder.negativeIntegerType(integerValue(o1)))
+    let made = try need(context.builder.negativeIntegerType(try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6463,7 +6511,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("QR") else { restore(saved); return nil }
     guard let o1 = try readToken_INDEX_NUMBER() else { restore(saved); return nil }
     _ = o1
-    let made = try need(context.builder.opaqueResultIndexed(index: integerValue(o1)))
+    let made = try need(context.builder.opaqueResultIndexed(index: try integerValue(o1)))
     var result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     result.flags |= 2
@@ -6484,7 +6532,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("QU") else { restore(saved); return nil }
     guard let o1 = try readToken_INDEX_VALUE() else { restore(saved); return nil }
     _ = o1
-    let made = try need(context.builder.objcOpaqueResultIndexed(index: integerValue(o1)))
+    let made = try need(context.builder.objcOpaqueResultIndexed(index: try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6495,7 +6543,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("$") else { restore(saved); return nil }
     guard let o1 = try readToken_INDEX_VALUE() else { restore(saved); return nil }
     _ = o1
-    let made = try need(context.builder.integerType(integerValue(o1)))
+    let made = try need(context.builder.integerType(try integerValue(o1)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     return result
@@ -6844,7 +6892,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     _ = o3
     guard let o4 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o4
-    let made = try need(context.builder.macroExpansionLocation(module: try name(o1), file: try name(o2), line: integerValue(o3), column: integerValue(o4)))
+    let made = try need(context.builder.macroExpansionLocation(module: try name(o1), file: try name(o2), line: try integerValue(o3), column: try integerValue(o4)))
     let result = _Demangler.Entry(kind: .context, text: try addValue(made))
     releaseScratch()
     try push(result)
@@ -8368,7 +8416,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard let o2 = try readToken_NATURAL() else { restore(saved); return false }
     _ = o2
     guard consume("_") else { restore(saved); return false }
-    let made = try need(context.builder.builtinVector(element: try valueOf(o1), count: integerValue(o2)))
+    let made = try need(context.builder.builtinVector(element: try valueOf(o1), count: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try push(result)
@@ -8715,7 +8763,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("Qe") else { restore(saved); return false }
     guard let o2 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o2
-    let made = try need(context.builder.packElement(try valueOf(o1), level: integerValue(o2)))
+    let made = try need(context.builder.packElement(try valueOf(o1), level: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try push(result)
@@ -8834,7 +8882,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("yQo") else { restore(saved); return false }
     guard let o2 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o2
-    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: integerValue(o2)))
+    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)
@@ -8850,7 +8898,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("y_Qo") else { restore(saved); return false }
     guard let o2 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o2
-    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: integerValue(o2)))
+    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)
@@ -8866,7 +8914,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("y__Qo") else { restore(saved); return false }
     guard let o2 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o2
-    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: integerValue(o2)))
+    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)
@@ -8882,7 +8930,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard consume("y___Qo") else { restore(saved); return false }
     guard let o2 = try readToken_INDEX_VALUE() else { restore(saved); return false }
     _ = o2
-    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: integerValue(o2)))
+    let made = try need(context.builder.opaqueType(decl: try valueOf(o1), index: try integerValue(o2)))
     let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
     try addSubstitution(result)

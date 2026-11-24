@@ -19,6 +19,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) {
       start_n = p
@@ -27,11 +29,22 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
-    let value = has_n ? number_n + 2 : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(2)
+    guard !offsetOverflow else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? offsetValue : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -42,6 +55,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) {
       start_n = p
@@ -50,11 +65,22 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
-    let value = has_n ? number_n + 1 : 0
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(1)
+    guard !offsetOverflow else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? offsetValue : 0
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -65,6 +91,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) {
       start_n = p
@@ -75,11 +103,20 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, (input[p] >= 0x41 && input[p] <= 0x5a) else { return nil }
     p += 1
-    let value = has_n ? number_n : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? exact_n : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -142,6 +179,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     var p = position
     var start_n = 0
     var number_n = 0
+    var exact_n: UInt64 = 0
+    var overflow_n = false
     var has_n = false
     if p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) {
       start_n = p
@@ -152,11 +191,20 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
     }
     guard p < input.count, (input[p] >= 0x61 && input[p] <= 0x7a) else { return nil }
     p += 1
-    let value = has_n ? number_n : 1
+    guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+    let value: UInt64 = has_n ? exact_n : 1
     let entry = _Demangler.Entry(kind: .none, text: try decimalNode(value))
     position = p
     return entry
@@ -7674,7 +7722,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     result.flags |= o2.flags
     if result.place == 0 { result.place = o2.place }
     if result.prefix == 0 { result.prefix = o2.prefix }
-    runCount = integerValue(o1)
+    runCount = integerCount(o1)
     return result
   }
 

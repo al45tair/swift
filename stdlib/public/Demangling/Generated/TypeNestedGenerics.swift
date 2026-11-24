@@ -13,7 +13,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     var list = try rawList(of: Int.self, count: count)
     var i = 0
     while i < count {
-      list.append(integerValue(item(entry, i)))
+      list.append(try integerValue(item(entry, i)))
       i += 1
     }
     return list.list
@@ -151,7 +151,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
     let arguments = try gatherGenericArguments(popped)
     let made = try need(context.builder.opaqueTypeWithArguments(
-      decl: try valueOf(declaration), arguments: arguments, index: integerValue(index)))
+      decl: try valueOf(declaration), arguments: arguments, index: try integerValue(index)))
     releaseScratch()
     scratchCount = start
 

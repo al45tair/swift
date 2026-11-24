@@ -585,7 +585,7 @@ extension _Demangler {
     }
 
     /// The digits of a number, as text
-    mutating func decimalNode(_ number: Int) throws(DemangleError) -> Int32 {
+    mutating func decimalNode(_ number: UInt64) throws(DemangleError) -> Int32 {
       let start = byteCount
       // The digits of the number, the last first
       var value = number
@@ -593,7 +593,7 @@ extension _Demangler {
       var digits = InlineArray<20, UInt8>(repeating: 0)
       var count = 0
       repeat {
-        digits[count] = UInt8(0x30 + value % 10)
+        digits[count] = UInt8(truncatingIfNeeded: 0x30 + value % 10)
         count += 1
         value /= 10
       } while value > 0 && count < 20
@@ -749,38 +749,52 @@ extension _Demangler {
       }
     }
 
-    /// The number that an entry's text is, which is a run of digits in the name.  One that is more than 2^62 is 2^62 + 1, which
-    /// is more than any count or size that a name can have, and which the readers of tokens make of it too.
-    func integerValue(_ entry: Entry) -> Int {
-      if entry.variant == 2 { return Int(entry.flags) }
+    /// The digits of a number that an entry's text is, as 64 bits, and whether there were more digits than they have room for.
+    func integerDigits(_ entry: Entry) -> (value: UInt64, overflow: Bool) {
+      if entry.variant == 2 { return (UInt64(entry.flags), false) }
       let node = nodes[Int(entry.text)]
-      let limit = 1 << 62
-      var value = 0
+      var value: UInt64 = 0
+      var first = 0
+      var end = 0
       switch node.tag {
         case .input:
-          var i = Int(node.payload >> 32)
-          let end = Int(node.payload & 0xffff_ffff)
-          while i < end {
-            if value > (limit - 9) / 10 { return limit + 1 }
-            value = value &* 10 &+ Int(input[i] &- 0x30)
-            if value > limit { return limit + 1 }
-            i += 1
+          first = Int(node.payload >> 32)
+          end = Int(node.payload & 0xffff_ffff)
+          for i in first..<end {
+            let (times, timesOverflow) = value.multipliedReportingOverflow(by: 10)
+            let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(input[i] &- 0x30))
+            if timesOverflow || sumOverflow { return (UInt64.max, true) }
+            value = sum
           }
         case .generated:
           // An index is written out as the digits of its number
-          var i = Int(node.payload >> 32)
-          let end = i + Int(node.length)
-          while i < end {
-            if value > (limit - 9) / 10 { return limit + 1 }
-            value = value &* 10 &+ Int(bytes[i] &- 0x30)
-            if value > limit { return limit + 1 }
-            i += 1
+          first = Int(node.payload >> 32)
+          end = first + Int(node.length)
+          for i in first..<end {
+            let (times, timesOverflow) = value.multipliedReportingOverflow(by: 10)
+            let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(bytes[i] &- 0x30))
+            if timesOverflow || sumOverflow { return (UInt64.max, true) }
+            value = sum
           }
         default:
-          return 0
+          return (0, false)
       }
-      return value
+      return (value, false)
     }
 
+    /// The number that an entry's text is, which is a run of digits in the name, as the 64 bits that are its value: a
+    /// number that doesn't fit in an `Int` is one that has its bit set, and what is given it says whether it is one that
+    /// can be.  It is an error if the digits are more than 64 bits have room for.
+    func integerValue(_ entry: Entry) throws(DemangleError) -> Int {
+      let (value, overflow) = integerDigits(entry)
+      if overflow { throw .unsupported(position: position) }
+      return Int(truncatingIfNeeded: value)
+    }
+
+    /// A number that is a count, which a name can't have more of than its length: it is no more than 2^40, whatever it is.
+    func integerCount(_ entry: Entry) -> Int {
+      let (value, _) = integerDigits(entry)
+      return Int(min(value, 1 << 40))
+    }
   }
 }
