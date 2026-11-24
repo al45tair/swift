@@ -2798,6 +2798,23 @@ intptr_t _swift_rt_getMetadataForDescriptorRef(uintptr_t target, bool indirect,
   return 0;
 }
 
+/// Finds the descriptor that a symbolic reference to a context refers to, which is what
+/// `target` points to if `indirect`, as `resolveSymbolicReferenceOffset` does it.  Returns 0
+/// and the descriptor, or -1.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_rt_resolveContextRef(uintptr_t target, bool indirect, uintptr_t *result) {
+  uintptr_t pointer = target;
+  if (indirect && pointer) {
+    ContextDescriptor *contextPtr =
+        *(const TargetSignedContextPointer<InProcess> *)pointer;
+    pointer = (uintptr_t)contextPtr;
+  }
+  if (!pointer)
+    return -1;
+  *result = pointer;
+  return 0;
+}
+
 /// How many generated lookups this thread is in, because a lookup asks for another, which is
 /// what the runtime does to check the requirements of a type, and what the Swift code can do for
 /// the metadata of a type that it uses.  Past a depth that is far more than a name needs, the

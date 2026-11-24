@@ -984,6 +984,11 @@ swift::_buildDemanglingForGenericType(const TypeContextDescriptor *description,
 // The writer that is generated from the grammar, in `GeneratedMangledNameStream.swift`, makes the mangled name from
 // a list of operations as they are read.  It returns how long the name is, which can be more than the capacity, and -1
 // if it can't make the name, which is left to the remangler.
+// Finds the type that an extension extends, from its mangled name, which `GeneratedExtendedContext.swift` does: the address
+// of its descriptor, and whether the name has generic arguments.  It returns -1 for a name that it doesn't know.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedExtendedContext(const uint8_t *name, size_t length, uintptr_t *descriptor, bool *hasArguments);
+
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedStreamMangledName(const uintptr_t *operations, size_t count,
                                            char *output, size_t capacity);
@@ -1744,14 +1749,51 @@ struct GeneratedWalker : GeneratedReplay {
     llvm::SmallVector<unsigned, 4> groups;
     unsigned used = 0;
     bool specialized = false;
+    // Where the operations of this context begin, which the type that an extension extends comes before
+    size_t start = ops.size();
     for (auto component : llvm::reverse(path)) {
       switch (auto kind = component->getKind()) {
       case ContextDescriptorKind::Module:
         ops.push_back(OpModule);
         cname(llvm::cast<ModuleContextDescriptor>(component)->Name.get());
         break;
-      case ContextDescriptorKind::Extension:
-        return decline("an extension");
+      case ContextDescriptorKind::Extension: {
+        auto extension = llvm::cast<ExtensionContextDescriptor>(component);
+        // The type that is extended, from the name that the extension has of it, and whether the name has arguments
+        auto extended = extension->getMangledExtendedContext();
+        uintptr_t found = 0;
+        bool bound = false;
+        if (_swift_generatedExtendedContext(reinterpret_cast<const uint8_t *>(extended.data()), extended.size(), &found,
+                                            &bound) != 0)
+          return decline("an extension of a type that isn't known");
+        auto base = reinterpret_cast<const ContextDescriptor *>(found);
+        if (!llvm::isa<TypeContextDescriptor>(base) || !base->Parent || base->Parent->getKind() != ContextDescriptorKind::Module)
+          return decline("an extension of a type that isn't in a module");
+        // How many of the arguments are of the extension: the types that it extends are in the same order
+        unsigned count = 0;
+        if (!arguments.empty()) {
+          if (auto generics = component->getGenericContext()) {
+            unsigned parameters = generics->getGenericContextHeader().NumParams;
+            if (parameters > used) {
+              count = parameters - used;
+              used = parameters;
+            }
+          }
+        }
+        if (count && !bound)
+          return decline("an extension that has arguments of a type that has none");
+        // The type that is extended, without arguments, comes before the module of the extension
+        size_t before = ops.size();
+        walkContext(base, {});
+        if (!ok)
+          return;
+        std::rotate(ops.begin() + start, ops.begin() + before, ops.end());
+        ops.push_back(OpExtension);
+        groups.push_back(count);
+        if (count)
+          specialized = true;
+        break;
+      }
       case ContextDescriptorKind::Protocol: {
         auto protocol = llvm::cast<ProtocolDescriptor>(component);
         ops.push_back(OpProtocol);
