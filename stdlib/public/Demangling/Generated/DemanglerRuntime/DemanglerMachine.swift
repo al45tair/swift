@@ -316,7 +316,7 @@ extension _Demangler {
 
     /// Adds an entry to the items, which are where lists are kept; throws if there is no room.
     mutating func appendItem(_ entry: Entry) throws(DemangleError) {
-      guard itemsCount < items.count else { throw .listsFull(position: position) }
+      guard itemsCount < items.count, itemsCount <= Int(UInt16.max) else { throw .listsFull(position: position) }
       unsafe items[unchecked: itemsCount] = entry
       itemsCount += 1
     }

@@ -48,13 +48,15 @@ extension _Demangler {
     /// The most that a number that an entry keeps (of a node, a value, an item or a place in the scratch) can say,
     /// which is a signed 16 bits.  It isn't more than this, however long the name is.
     static let numberLimit = 32000
+    /// The most items that there can be, which is what an unsigned 16 bits can say
+    static let itemLimit = 65000
 
     /// Works out each size from the length of the name, times `scale`.
     init(nameLength n: Int, scale: Int) {
       let limit = Room.numberLimit
       stack = min(limit, scale * (8 + n / 8))
       table = min(limit, scale * (10 + n / 6))
-      items = min(limit, scale * (10 + n / 10))
+      items = min(Room.itemLimit, scale * (10 + n / 10))
       scratch = scale * 6
       nodes = min(limit, scale * (16 + n / 6))
       kids = scale * (8 + n / 6)
@@ -353,7 +355,7 @@ private func demangleTypeWithMoreRoom<Builder: _Demangler.TypeBuilder, Memory: _
 ) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
   // The most that a number in an entry can say, which is what the lists and the nodes have room for
   let entryCount = 4096
-  let itemCount = _Demangler.Room.numberLimit
+  let itemCount = _Demangler.Room.itemLimit
   let nodeCount = _Demangler.Room.numberLimit
   let kidCount = 65536
   let stackCount = nodeCount

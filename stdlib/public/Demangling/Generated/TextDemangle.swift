@@ -248,9 +248,9 @@ private func demangleWithMoreRoom(
   truncating: Bool
 ) throws(_Demangler.DemangleError) -> (length: Int, written: Int) {
   let entryCount = 4096
-  // Node numbers and the numbers of items are 16 bits
+  // Node numbers are 16 bits, and the numbers of items are 16 bits that aren't signed
   let nodeCount = 32000
-  let itemCount = 32000
+  let itemCount = 65000
   let kidCount = 65536
   // The stack is also where the nested lists of text are kept as it is written, so it has room
   // for as many as there are nodes

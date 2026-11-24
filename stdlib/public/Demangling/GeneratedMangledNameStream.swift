@@ -173,9 +173,9 @@ private struct Room {
   /// What a name that is bigger needs
   static let medium = Room(
     out: 1536, frames: 96, consWords: 1024, cons: 192, list: 512, substitutions: 160, names: 80, nameBytes: 1280)
-  /// What the biggest names need: tuples of thousands of elements
+  /// What the biggest names need: a tuple of five thousand elements, which is more than a C array that is imported is likely to have
   static let large = Room(
-    out: 12288, frames: 512, consWords: 8192, cons: 1024, list: 4096, substitutions: 1024, names: 320, nameBytes: 8192)
+    out: 12288, frames: 512, consWords: 8192, cons: 1024, list: 5120, substitutions: 1024, names: 320, nameBytes: 8192)
 
   /// How many bytes of memory the room is, with each part on a boundary of eight bytes
   var bytes: Int {
@@ -1478,8 +1478,8 @@ private func streamWithMostRoom(
   _ operations: UnsafePointer<UInt>, _ count: Int, _ output: UnsafeMutablePointer<CChar>?, _ capacity: Int
 ) -> Int {
   tiersUsed.third += 1
-  precondition(Room.large.bytes <= 13300 * 8)
-  var memory = InlineArray<13300, UInt64>(uninitialized: ())
+  precondition(Room.large.bytes <= 13800 * 8)
+  var memory = InlineArray<13800, UInt64>(uninitialized: ())
   return unsafe withUnsafeMutablePointer(to: &memory) { pointer in
     var writer = unsafe StreamWriter(operations: operations, count: count, room: .large, memory: UnsafeMutableRawPointer(pointer))
     if writer.run() { return finish(writer, output, capacity) }

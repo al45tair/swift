@@ -7,15 +7,16 @@ extension _Demangler {
 
   /// A value on the stack of a demangler: some text, and perhaps a list of other values
   ///
-  /// The numbers of nodes and items fit in 16 bits, which makes an entry exactly 16
+  /// The numbers of nodes and items fit in 16 bits (the start of a list and the start of what a value is made of are unsigned, so
+  /// that there is room for 65,535 items; a count of items and a node are signed, and 32,767 at most), which makes an entry exactly 16
   /// bytes with 32 flags, with no padding at the end, so that an array of them isn't copied
   /// element by element when it is made.
   struct Entry: BitwiseCopyable {
     /// Marks that the production that made it put on it, which templates can test
     var flags: EntryFlags
     var _text: Int16
-    var _prefix: Int16
-    var _listStart: Int16
+    var _prefix: UInt16
+    var _listStart: UInt16
     var _listCount: Int16
     /// Where a generic parameter is, as 1 + 16 * depth + index, or 0
     var place: UInt8 = 0
@@ -32,12 +33,12 @@ extension _Demangler {
     /// somewhere else, as the number of a node, which is 0 for none
     var prefix: Int32 {
       get { return Int32(_prefix) }
-      set { _prefix = Int16(truncatingIfNeeded: newValue) }
+      set { _prefix = UInt16(truncatingIfNeeded: newValue) }
     }
     /// The items in `Machine.items`, if `listCount` isn't negative
     var listStart: Int {
       get { return Int(_listStart) }
-      set { _listStart = Int16(truncatingIfNeeded: newValue) }
+      set { _listStart = UInt16(truncatingIfNeeded: newValue) }
     }
     var listCount: Int {
       get { return Int(_listCount) }
