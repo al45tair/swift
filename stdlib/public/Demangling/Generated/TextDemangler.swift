@@ -27,7 +27,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = min(number_n * 10 + Int(input[i] - 0x30), 1 << 40) }
+      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
@@ -50,7 +50,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = min(number_n * 10 + Int(input[i] - 0x30), 1 << 40) }
+      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
     }
     guard p < input.count, input[p] == 0x5f else { return nil }
     p += 1
@@ -75,7 +75,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = min(number_n * 10 + Int(input[i] - 0x30), 1 << 40) }
+      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
     }
     guard p < input.count, (input[p] >= 0x41 && input[p] <= 0x5a) else { return nil }
     p += 1
@@ -152,7 +152,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       }
       has_n = true
       number_n = 0
-      for i in start_n..<p { number_n = min(number_n * 10 + Int(input[i] - 0x30), 1 << 40) }
+      for i in start_n..<p { number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + Int(input[i] - 0x30) }
     }
     guard p < input.count, (input[p] >= 0x61 && input[p] <= 0x7a) else { return nil }
     p += 1

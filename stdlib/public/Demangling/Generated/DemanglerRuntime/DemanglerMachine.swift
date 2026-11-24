@@ -557,13 +557,14 @@ extension _Demangler {
       var end = position
       var value = 0
       while end < input.count, input[end] >= UInt8(ascii: "0"), input[end] <= UInt8(ascii: "9") {
-        value = min(value * 10 + Int(input[end] - UInt8(ascii: "0")), 1 << 30)
+        // Exact up to 2^62, which is what a bigger number is
+        value = value > ((1 << 62) - 9) / 10 ? 1 << 62 : value * 10 + Int(input[end] - UInt8(ascii: "0"))
         end += 1
       }
       guard end > position, end < input.count, input[end] == UInt8(ascii: "_") else { return nil }
       var entry = Entry(kind: .none, text: 0)
       if value > 0 {
-        guard byteCount + 14 <= bytes.count else { throw .tableFull(position: position) }
+        guard byteCount + 22 <= bytes.count else { throw .tableFull(position: position) }
         let start = byteCount
         bytes[byteCount] = UInt8(ascii: "#")
         byteCount += 1
@@ -588,13 +589,14 @@ extension _Demangler {
       let start = byteCount
       // The digits of the number, the last first
       var value = number
-      var digits = InlineArray<10, UInt8>(repeating: 0)
+      // A number has at most 19 digits
+      var digits = InlineArray<20, UInt8>(repeating: 0)
       var count = 0
       repeat {
         digits[count] = UInt8(0x30 + value % 10)
         count += 1
         value /= 10
-      } while value > 0 && count < 10
+      } while value > 0 && count < 20
       guard byteCount + count <= bytes.count else { throw .tableFull(position: position) }
       var i = count - 1
       while i >= 0 {
@@ -747,18 +749,21 @@ extension _Demangler {
       }
     }
 
-    /// The number that an entry's text is, which is a run of digits in the name
+    /// The number that an entry's text is, which is a run of digits in the name.  One that is more than 2^62 is 2^62 + 1, which
+    /// is more than any count or size that a name can have, and which the readers of tokens make of it too.
     func integerValue(_ entry: Entry) -> Int {
       if entry.variant == 2 { return Int(entry.flags) }
       let node = nodes[Int(entry.text)]
+      let limit = 1 << 62
       var value = 0
       switch node.tag {
         case .input:
           var i = Int(node.payload >> 32)
           let end = Int(node.payload & 0xffff_ffff)
           while i < end {
+            if value > (limit - 9) / 10 { return limit + 1 }
             value = value &* 10 &+ Int(input[i] &- 0x30)
-            if value > 1_000_000 { return value }
+            if value > limit { return limit + 1 }
             i += 1
           }
         case .generated:
@@ -766,8 +771,9 @@ extension _Demangler {
           var i = Int(node.payload >> 32)
           let end = i + Int(node.length)
           while i < end {
+            if value > (limit - 9) / 10 { return limit + 1 }
             value = value &* 10 &+ Int(bytes[i] &- 0x30)
-            if value > 1_000_000 { return value }
+            if value > limit { return limit + 1 }
             i += 1
           }
         default:
