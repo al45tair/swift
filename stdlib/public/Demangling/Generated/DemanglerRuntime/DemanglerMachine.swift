@@ -782,13 +782,14 @@ extension _Demangler {
       return (value, false)
     }
 
-    /// The number that an entry's text is, which is a run of digits in the name, as the 64 bits that are its value: a
-    /// number that doesn't fit in an `Int` is one that has its bit set, and what is given it says whether it is one that
-    /// can be.  It is an error if the digits are more than 64 bits have room for.
+    /// The number that an entry's text is, which is a run of digits in the name, as the bits of an `Int` that are its value: a
+    /// number that is more than an `Int` can be is one that has its high bit set, and a builder says no to it.  It is an
+    /// error if the digits are more than an `Int` has bits for.
     func integerValue(_ entry: Entry) throws(DemangleError) -> Int {
       let (value, overflow) = integerDigits(entry)
-      if overflow { throw .unsupported(position: position) }
-      return Int(truncatingIfNeeded: value)
+      // An `Int` is as wide as a pointer, so on a platform that has fewer than 64 bits it is an error if there are more
+      guard !overflow, let bits = UInt(exactly: value) else { throw .unsupported(position: position) }
+      return Int(bitPattern: bits)
     }
 
     /// A number that is a count, which a name can't have more of than its length: it is no more than 2^40, whatever it is.
