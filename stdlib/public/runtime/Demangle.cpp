@@ -19,6 +19,8 @@
 #include "swift/Strings.h"
 
 #include <algorithm>
+#include <array>
+#include <deque>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -984,10 +986,12 @@ swift::_buildDemanglingForGenericType(const TypeContextDescriptor *description,
 // The writer that is generated from the grammar, in `GeneratedMangledNameStream.swift`, makes the mangled name from
 // a list of operations as they are read.  It returns how long the name is, which can be more than the capacity, and -1
 // if it can't make the name, which is left to the remangler.
-// Finds the type that an extension extends, from its mangled name, which `GeneratedExtendedContext.swift` does: the address
-// of its descriptor, and whether the name has generic arguments.  It returns -1 for a name that it doesn't know.
+// Reads the mangled name of the type that an extension extends, which `GeneratedExtendedContext.swift` does, and writes a
+// description of it: the contexts that it is in, from the outermost, and the generic parameters that are the arguments of
+// each.  It returns how many words that is, or -1 for a name that it doesn't know.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_generatedExtendedContext(const uint8_t *name, size_t length, uintptr_t *descriptor, bool *hasArguments);
+intptr_t _swift_generatedExtendedContext(const uint8_t *name, size_t length, uintptr_t *words, size_t wordCapacity,
+                                         uint8_t *bytes, size_t byteCapacity);
 
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedStreamMangledName(const uintptr_t *operations, size_t count,
@@ -1722,6 +1726,20 @@ struct GeneratedWalker : GeneratedReplay {
     ok = false;
   }
 
+  /// The bytes of the names that the types that extensions extend have, which the operations refer to
+  std::deque<std::array<char, 512>> extensionNames;
+
+  /// The arguments of one of the types that the name is of, which are made after the type, and how many arguments of the
+  /// metadata they stand for: either that many of the arguments of the metadata, or the generic parameters that an
+  /// extension has for them
+  struct Group {
+    unsigned count = 0;
+    /// How many arguments of the metadata that the group has none of, because they are the extension's
+    unsigned skip = 0;
+    bool fixed = false;
+    llvm::SmallVector<uintptr_t, 8> operations;
+  };
+
   /// A type that is made by operations for a name that is C text that is stable, and its length
   void cname(const char *text) { name(StringRef(text)); }
 
@@ -1746,7 +1764,7 @@ struct GeneratedWalker : GeneratedReplay {
 
     // The number of arguments that each type has that isn't one of what it is in: from the outermost, and 0 for a
     // type that isn't generic or adds none
-    llvm::SmallVector<unsigned, 4> groups;
+    llvm::SmallVector<Group, 4> groups;
     unsigned used = 0;
     bool specialized = false;
     // Where the operations of this context begin, which the type that an extension extends comes before
@@ -1759,20 +1777,83 @@ struct GeneratedWalker : GeneratedReplay {
         break;
       case ContextDescriptorKind::Extension: {
         auto extension = llvm::cast<ExtensionContextDescriptor>(component);
-        // The type that is extended, from the name that the extension has of it, and whether the name has arguments
+        // The type that is extended, from the name that the extension has of it: the contexts that it is in, from the
+        // outermost, and the generic parameters that are the arguments of each
         auto extended = extension->getMangledExtendedContext();
-        uintptr_t found = 0;
-        bool bound = false;
-        if (_swift_generatedExtendedContext(reinterpret_cast<const uint8_t *>(extended.data()), extended.size(), &found,
-                                            &bound) != 0)
+        auto &store = extensionNames.emplace_back();
+        uintptr_t words[128];
+        intptr_t wordCount = _swift_generatedExtendedContext(reinterpret_cast<const uint8_t *>(extended.data()),
+                                                             extended.size(), words, 128,
+                                                             reinterpret_cast<uint8_t *>(store.data()), store.size());
+        if (wordCount < 1)
           return decline("an extension of a type that isn't known");
-        auto base = reinterpret_cast<const ContextDescriptor *>(found);
-        if (!llvm::isa<TypeContextDescriptor>(base) || !base->Parent || base->Parent->getKind() != ContextDescriptorKind::Module)
-          return decline("an extension of a type that isn't in a module");
-        // How many of the arguments are of the extension: the types that it extends are in the same order
+        // The type, without arguments, is made after the operations of what the extension is in, so it is moved before them
+        size_t before = ops.size();
+        llvm::SmallVector<Group, 4> extendedGroups;
+        size_t at = 1;
+        for (uintptr_t level = 0; level < words[0]; ++level) {
+          uintptr_t levelKind = words[at], nominalKind = words[at + 1], value = words[at + 2], length = words[at + 3],
+                    argumentCount = words[at + 4];
+          uintptr_t groupCount = words[at + 5];
+          uintptr_t groupCounts[4] = {words[at + 6], words[at + 7], words[at + 8] & 0xff, words[at + 8] >> 8};
+          const uintptr_t *argumentWords = &words[at + 9];
+          at += 9 + 2 * argumentCount;
+          if (levelKind == 0) {
+            ops.push_back(OpModule);
+            name(StringRef(store.data() + value, length));
+            continue;
+          }
+          size_t firstGroup = extendedGroups.size();
+          if (levelKind == 1) {
+            auto base = reinterpret_cast<const ContextDescriptor *>(value);
+            if (!llvm::isa<TypeContextDescriptor>(base))
+              return decline("an extension of something that isn't a type");
+            for (auto context = base; context; context = context->Parent) {
+              if (context->getKind() == ContextDescriptorKind::Module)
+                continue;
+              if (!llvm::isa<TypeContextDescriptor>(context))
+                return decline("an extension of a type that is in an extension");
+              extendedGroups.push_back(Group());
+            }
+            walkContext(base, {});
+            if (!ok)
+              return;
+          } else {
+            ops.push_back(OpNominal);
+            ops.push_back(nominalKind);
+            ops.push_back(0);
+            name(StringRef(store.data() + value, length));
+            extendedGroups.push_back(Group());
+          }
+          // The arguments are of the innermost type of the level, or of each of the types if it says how many each has
+          if (argumentCount) {
+            size_t levelsOfType = extendedGroups.size() - firstGroup;
+            size_t groupsWithArguments = groupCount ? groupCount : 1;
+            if (groupCount && groupCount != levelsOfType)
+              return decline("an extension of a type that has arguments that aren't of its levels");
+            size_t taken = 0;
+            for (size_t g = 0; g < groupsWithArguments; ++g) {
+              auto &group = extendedGroups[groupCount ? firstGroup + g : extendedGroups.size() - 1];
+              unsigned n = groupCount ? groupCounts[g] : argumentCount;
+              group.count = n;
+              group.fixed = n != 0;
+              for (unsigned i = 0; i < n; ++i, ++taken) {
+                group.operations.push_back(OpGenericParameter);
+                group.operations.push_back(argumentWords[2 * taken]);
+                group.operations.push_back(argumentWords[2 * taken + 1]);
+              }
+            }
+          }
+          (void)firstGroup;
+        }
+        if (extendedGroups.empty())
+          return decline("an extension of a type that isn't a nominal one");
+        // How many of the arguments of the metadata are of the extension: they are the first
         unsigned count = 0;
         if (!arguments.empty()) {
           if (auto generics = component->getGenericContext()) {
+            if (generics->getGenericPackShapeHeader().NumPacks)
+              return decline("an extension that has a pack");
             unsigned parameters = generics->getGenericContextHeader().NumParams;
             if (parameters > used) {
               count = parameters - used;
@@ -1780,18 +1861,25 @@ struct GeneratedWalker : GeneratedReplay {
             }
           }
         }
-        if (count && !bound)
-          return decline("an extension that has arguments of a type that has none");
-        // The type that is extended, without arguments, comes before the module of the extension
-        size_t before = ops.size();
-        walkContext(base, {});
-        if (!ok)
-          return;
+        if (extendedGroups.back().fixed) {
+          // A type that has arguments, in a module, has those of the metadata that the extension has, as the remangler writes
+          // it; in another type it has those that the name has, and the arguments of the metadata that are the extension's
+          // aren't written
+          if (extendedGroups.size() != 1)
+            return decline("an extension of a type that has arguments, in another type");
+          extendedGroups.back().fixed = false;
+          extendedGroups.back().operations.clear();
+          extendedGroups.back().count = count;
+        } else if (count) {
+          extendedGroups.front().skip = count;
+        }
         std::rotate(ops.begin() + start, ops.begin() + before, ops.end());
         ops.push_back(OpExtension);
-        groups.push_back(count);
-        if (count)
-          specialized = true;
+        for (auto &group : extendedGroups) {
+          if (group.count)
+            specialized = true;
+          groups.push_back(std::move(group));
+        }
         break;
       }
       case ContextDescriptorKind::Protocol: {
@@ -1843,7 +1931,7 @@ struct GeneratedWalker : GeneratedReplay {
             }
           }
         }
-        groups.push_back(count);
+        groups.push_back(Group{count, 0, false, {}});
         if (count)
           specialized = true;
         break;
@@ -1860,20 +1948,28 @@ struct GeneratedWalker : GeneratedReplay {
     for (size_t level = 0; level < groups.size(); ++level) {
       if (level > 0)
         ops.push_back(OpTupleSeparator);
-      for (unsigned i = 0; i < groups[level] && ok; ++i)
+      // The arguments of the metadata that the extension has, which the name doesn't have
+      next += groups[level].skip;
+      argumentIndex += groups[level].skip;
+      if (groups[level].fixed) {
+        for (auto word : groups[level].operations)
+          ops.push_back(word);
+        continue;
+      }
+      for (unsigned i = 0; i < groups[level].count && ok; ++i)
         walkArgument(arguments[next++], context);
     }
     if (!ok)
       return;
     if (groups.size() == 1) {
       ops.push_back(OpBound);
-      ops.push_back(groups[0]);
+      ops.push_back(groups[0].count);
       return;
     }
     ops.push_back(OpNested);
     ops.push_back(groups.size());
-    for (auto count : groups)
-      ops.push_back(count);
+    for (auto &group : groups)
+      ops.push_back(group.count);
   }
 
   /// The operations for one generic argument, whose kind the generic parameter says
