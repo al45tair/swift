@@ -248,14 +248,15 @@ private func demangleWithMoreRoom(
   truncating: Bool
 ) throws(_Demangler.DemangleError) -> (length: Int, written: Int) {
   let entryCount = 4096
-  // Node numbers are 16 bits
+  // Node numbers and the numbers of items are 16 bits
   let nodeCount = 32000
+  let itemCount = 32000
   let kidCount = 65536
   // The stack is also where the nested lists of text are kept as it is written, so it has room
   // for as many as there are nodes
   // and the groups of a left-nested name are kept in `scratch`, which has room too
   let stackCount = nodeCount
-  let entries = UnsafeMutableBufferPointer<_Demangler.Entry>.allocate(capacity: stackCount * 2 + entryCount * 2)
+  let entries = UnsafeMutableBufferPointer<_Demangler.Entry>.allocate(capacity: stackCount * 2 + entryCount + itemCount)
   let nodes = UnsafeMutableBufferPointer<_Demangler.Node>.allocate(capacity: nodeCount)
   let kids = UnsafeMutableBufferPointer<Int32>.allocate(capacity: kidCount)
   let chunks = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 49152)
@@ -277,8 +278,8 @@ private func demangleWithMoreRoom(
     name, options: options, buffer: buffer,
     stack: UnsafeMutableBufferPointer(start: base, count: stackCount).mutableSpan,
     table: UnsafeMutableBufferPointer(start: base + stackCount, count: entryCount).mutableSpan,
-    items: UnsafeMutableBufferPointer(start: base + stackCount + entryCount, count: entryCount).mutableSpan,
-    scratch: UnsafeMutableBufferPointer(start: base + stackCount + 2 * entryCount, count: stackCount).mutableSpan,
+    items: UnsafeMutableBufferPointer(start: base + stackCount + entryCount, count: itemCount).mutableSpan,
+    scratch: UnsafeMutableBufferPointer(start: base + stackCount + entryCount + itemCount, count: stackCount).mutableSpan,
     nodes: nodes.mutableSpan,
     kids: kids.mutableSpan,
     chunks: chunks.mutableSpan,
