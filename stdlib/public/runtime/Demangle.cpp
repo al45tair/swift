@@ -2459,6 +2459,41 @@ static intptr_t generatedDemangleInto(llvm::StringRef name,
                                         options.HidingCurrentModule.size(),
                                         written);
 }
+
+bool swift::_swift_generatedTypeNameOfMetadata(const Metadata *type, bool qualified, std::string &result,
+                                               const char **why) {
+  // What the printer is given for the name of a type
+  Demangle::DemangleOptions options;
+  options.QualifyEntities = qualified;
+  if (!qualified)
+    options.ShowPrivateDiscriminators = false;
+  uint32_t flags;
+  if (!generatedDemanglerFlags(options, flags)) {
+    if (why)
+      *why = "the options";
+    return false;
+  }
+  std::string mangled;
+  if (!_swift_generatedMangledNameOfMetadata(type, mangled, why))
+    return false;
+  // A type, as the symbol that has only it
+  std::string symbol = "$s" + mangled + "D";
+  char buffer[512];
+  size_t written = 0;
+  auto length = generatedDemangleInto(symbol, options, buffer, sizeof(buffer), &written);
+  if (length < 0) {
+    if (why)
+      *why = "the demangler";
+    return false;
+  }
+  if ((size_t)length <= sizeof(buffer)) {
+    result.assign(buffer, length);
+    return true;
+  }
+  result.resize(length);
+  written = 0;
+  return generatedDemangleInto(symbol, options, &result[0], length, &written) == length;
+}
 #endif
 
 namespace {

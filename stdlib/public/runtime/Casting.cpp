@@ -79,6 +79,77 @@ extern "C" const void *swift_dynamicCastObjCProtocolConditional(
                          Protocol * const *protocols);
 #endif
 
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+static std::atomic<unsigned long long> generatedMangledNames{0}, generatedMangledNamesLeft{0};
+/// The same for the names of types, which are for people
+static std::atomic<unsigned long long> generatedTypeNames{0}, generatedTypeNamesLeft{0};
+/// With the mode at 3, the time that the generated writer and the remangler took, for the names
+/// that both made, and how many there were
+static std::atomic<unsigned long long> generatedNanoseconds{0}, remanglerNanoseconds{0}, timedNames{0};
+/// With the mode at 3, the time that the demangling tree of a type took to build, and how many were built
+static std::atomic<unsigned long long> nodeBuildNanoseconds{0}, nodeBuilds{0};
+
+/// The time now, in nanoseconds
+static unsigned long long nowNanoseconds() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+/// A line for the file that SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG names, if it does, or for stderr.
+__attribute__((format(printf, 1, 2)))
+static void logGeneratedMangledName(const char *format, ...) {
+  FILE *file = nullptr;
+  const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG();
+  if (path && *path)
+    file = fopen(path, "a");
+  va_list arguments;
+  va_start(arguments, format);
+  vfprintf(file ? file : stderr, format, arguments);
+  va_end(arguments);
+  if (file)
+    fclose(file);
+}
+
+/// Logs the counts of the names that the generated writer wrote and left to the remangler.
+static void reportGeneratedMangledNames() {
+  logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
+                          generatedMangledNames.load(), generatedMangledNamesLeft.load());
+  logGeneratedMangledName("generated type names: %llu written, %llu left to the printer\n", generatedTypeNames.load(),
+                          generatedTypeNamesLeft.load());
+  unsigned long long streamed, other, declined[32];
+  _swift_generatedStreamCounts(streamed, other, declined);
+  logGeneratedMangledName("written as the operations came: %llu, declined by it: %llu\n", streamed, other);
+  long second, third;
+  _swift_generatedStreamTiers(second, third);
+  logGeneratedMangledName("needed the second writer: %ld, the third: %ld\n", second, third);
+  for (int i = 0; i < 32; ++i)
+    if (declined[i])
+      logGeneratedMangledName("operation %d declined: %llu\n", i, declined[i]);
+  if (auto built = nodeBuilds.load())
+    logGeneratedMangledName("building the demangling tree of %llu types took %llu ns each\n", built,
+                            nodeBuildNanoseconds.load() / built);
+  if (auto timed = timedNames.load())
+    logGeneratedMangledName("mangling %llu names: the generated writer took %llu ns each, the remangler %llu ns each\n",
+                            timed, generatedNanoseconds.load() / timed, remanglerNanoseconds.load() / timed);
+}
+
+/// Counts a name as written by the generated writer, or as left to the remangler, and registers
+/// the report for the exit of the process the first time.
+static void countGeneratedMangledName(bool written) {
+  static bool registered = (atexit(reportGeneratedMangledNames), true);
+  (void)registered;
+  (written ? generatedMangledNames : generatedMangledNamesLeft)++;
+}
+
+/// Counts a name of a type as written by the generated demangler, or as left to the printer.
+static void countGeneratedTypeName(bool written) {
+  static bool registered = (atexit(reportGeneratedMangledNames), true);
+  (void)registered;
+  (written ? generatedTypeNames : generatedTypeNamesLeft)++;
+}
+#endif
+
 #if SWIFT_STDLIB_HAS_TYPE_PRINTING
 
 // Build a user-comprehensible name for a type.
@@ -103,6 +174,22 @@ static void _buildNameForMetadata(const Metadata *type,
   }
 #endif
 
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  // The generated demangler makes the text of the mangled name that the generated writer makes of the metadata, without
+  // a tree of nodes.  If the mode is 2 or more the printer makes it too, and they have to be the same.
+  auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_TYPE_NAME();
+  std::string generatedName;
+  bool generated = false;
+  const char *why = nullptr;
+  if (mode) {
+    generated = _swift_generatedTypeNameOfMetadata(type, qualified, generatedName, &why);
+    if (generated && mode == 1) {
+      result = std::move(generatedName);
+      return;
+    }
+  }
+#endif
+
   // Use the remangler to generate a mangled name from the type metadata.
   
   Demangle::Demangler Dem;
@@ -117,6 +204,22 @@ static void _buildNameForMetadata(const Metadata *type,
   if (!qualified)
     options.ShowPrivateDiscriminators = false;
   result = Demangle::nodeToString(demangling, options);
+
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  if (mode >= 2) {
+    if (generated && generatedName != result) {
+      if (mode < 3)
+        swift::fatalError(0, "generated type name '%s' differs from '%s'\n", generatedName.c_str(), result.c_str());
+      logGeneratedMangledName("generated type name '%s' differs from '%s'\n", generatedName.c_str(), result.c_str());
+      generated = false;
+    }
+    if (mode >= 3) {
+      countGeneratedTypeName(generated);
+      if (!generated)
+        logGeneratedMangledName("type name left to the printer: %s\n", why ? why : "the demangler");
+    }
+  }
+#endif
 }
 
 /// Return a user-comprehensible name for the given type.
@@ -198,65 +301,6 @@ swift::swift_getTypeName(const Metadata *type, bool qualified) {
   }
 }
 
-#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
-static std::atomic<unsigned long long> generatedMangledNames{0}, generatedMangledNamesLeft{0};
-/// With the mode at 3, the time that the generated writer and the remangler took, for the names
-/// that both made, and how many there were
-static std::atomic<unsigned long long> generatedNanoseconds{0}, remanglerNanoseconds{0}, timedNames{0};
-/// With the mode at 3, the time that the demangling tree of a type took to build, and how many were built
-static std::atomic<unsigned long long> nodeBuildNanoseconds{0}, nodeBuilds{0};
-
-/// The time now, in nanoseconds
-static unsigned long long nowNanoseconds() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
-
-/// A line for the file that SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG names, if it does, or for stderr.
-__attribute__((format(printf, 1, 2)))
-static void logGeneratedMangledName(const char *format, ...) {
-  FILE *file = nullptr;
-  const char *path = runtime::environment::SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG();
-  if (path && *path)
-    file = fopen(path, "a");
-  va_list arguments;
-  va_start(arguments, format);
-  vfprintf(file ? file : stderr, format, arguments);
-  va_end(arguments);
-  if (file)
-    fclose(file);
-}
-
-/// Logs the counts of the names that the generated writer wrote and left to the remangler.
-static void reportGeneratedMangledNames() {
-  logGeneratedMangledName("generated mangled names: %llu written, %llu left to the remangler\n",
-                          generatedMangledNames.load(), generatedMangledNamesLeft.load());
-  unsigned long long streamed, other, declined[32];
-  _swift_generatedStreamCounts(streamed, other, declined);
-  logGeneratedMangledName("written as the operations came: %llu, declined by it: %llu\n", streamed, other);
-  long second, third;
-  _swift_generatedStreamTiers(second, third);
-  logGeneratedMangledName("needed the second writer: %ld, the third: %ld\n", second, third);
-  for (int i = 0; i < 32; ++i)
-    if (declined[i])
-      logGeneratedMangledName("operation %d declined: %llu\n", i, declined[i]);
-  if (auto built = nodeBuilds.load())
-    logGeneratedMangledName("building the demangling tree of %llu types took %llu ns each\n", built,
-                            nodeBuildNanoseconds.load() / built);
-  if (auto timed = timedNames.load())
-    logGeneratedMangledName("mangling %llu names: the generated writer took %llu ns each, the remangler %llu ns each\n",
-                            timed, generatedNanoseconds.load() / timed, remanglerNanoseconds.load() / timed);
-}
-
-/// Counts a name as written by the generated writer, or as left to the remangler, and registers
-/// the report for the exit of the process the first time.
-static void countGeneratedMangledName(bool written) {
-  static bool registered = (atexit(reportGeneratedMangledNames), true);
-  (void)registered;
-  (written ? generatedMangledNames : generatedMangledNamesLeft)++;
-}
-#endif
 
 /// Return mangled name for the given type.
 TypeNamePair

@@ -308,6 +308,12 @@ public:
   void _swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other,
                                     unsigned long long declined[32]);
 
+  /// The text that the type has, as the printer of the demangling of it makes it, which is made from its mangled name
+  /// by the generated demangler: `qualified` says whether the names of the contexts are in it.  It returns false, and says
+  /// why in `why`, if the generated demangler can't make it, which is left to the printer.
+  bool _swift_generatedTypeNameOfMetadata(const Metadata *type, bool qualified, std::string &result,
+                                          const char **why = nullptr);
+
   /// How many names needed the second writer, and the third
   void _swift_generatedStreamTiers(long &second, long &third);
 
