@@ -101,6 +101,52 @@ extension _Demangler {
     static let negativeIntegerLetters: StaticString = "$n"
     /// After the module of an extension
     static let extensionLetters: StaticString = "E"
+    /// The builtin type RawPointer
+    static let builtinRawPointerLetters: StaticString = "Bp"
+    /// The builtin type NativeObject
+    static let builtinNativeObjectLetters: StaticString = "Bo"
+    /// The builtin type BridgeObject
+    static let builtinBridgeObjectLetters: StaticString = "Bb"
+    /// The builtin type UnsafeValueBuffer
+    static let builtinUnsafeValueBufferLetters: StaticString = "BB"
+    /// The builtin type DefaultActorStorage
+    static let builtinDefaultActorStorageLetters: StaticString = "BD"
+    /// The builtin type NonDefaultDistributedActorStorage
+    static let builtinNonDefaultDistributedActorStorageLetters: StaticString = "Bd"
+    /// The builtin type Executor
+    static let builtinExecutorLetters: StaticString = "Be"
+    /// The builtin type Word
+    static let builtinWordLetters: StaticString = "Bw"
+    /// The builtin type UnknownObject
+    static let builtinUnknownObjectLetters: StaticString = "BO"
+    /// The builtin type IntLiteral
+    static let builtinIntLiteralLetters: StaticString = "BI"
+    /// Before the number of bits of a builtin integer
+    static let builtinIntegerLetters: StaticString = "Bi"
+    /// After the number of bits of a builtin integer
+    static let builtinIntegerEndLetters: StaticString = "_"
+    /// Before the number of bits of a builtin float
+    static let builtinFloatLetters: StaticString = "Bf"
+    /// After the number of bits of a builtin float
+    static let builtinFloatEndLetters: StaticString = "_"
+    /// After the element of a builtin vector, before how many
+    static let builtinVectorLetters: StaticString = "Bv"
+    /// After how many a builtin vector has
+    static let builtinVectorEndLetters: StaticString = "_"
+    /// After the other type and the associated type of a requirement, when the associated type was written before
+    static let requirementSubstitutedLetters: StaticString = "RS"
+    /// Between the name of a related entity and what it is related by
+    static let relatedLetters: StaticString = "L"
+    /// After the name of a protocol that is a type
+    static let protocolTypeLetters: StaticString = "P"
+    /// The first generic parameter
+    static let genericParameterFirstLetters: StaticString = "x"
+    /// Before the index of a generic parameter
+    static let genericParameterLetters: StaticString = "q"
+    /// After the requirements of a constrained existential
+    static let constrainedExistentialLetters: StaticString = "XP"
+    /// After the name of the associated type in a requirement that a type is the same as it
+    static let requirementSameTypeLetters: StaticString = "Rt"
     /// After the protocols of a composition
     static let compositionLetters: StaticString = "p"
     /// After the protocols of a composition that is class-bound
@@ -139,9 +185,92 @@ extension _Demangler {
     static let substitutesExtension = false
     /// Whether this is a substitution of what was written before: A composition of protocols
     static let substitutesComposition = false
+    /// Whether this is a substitution of what was written before: A protocol that is a type
+    static let substitutesProtocolType = true
+    /// Whether this is a substitution of what was written before: The associated type that a requirement is on
+    static let substitutesRequirementSubject = true
+    /// Whether this is a substitution of what was written before: A builtin type
+    static let substitutesBuiltin = false
+    /// Whether this is a substitution of what was written before: A builtin integer
+    static let substitutesBuiltinInteger = false
+    /// Whether this is a substitution of what was written before: A builtin float
+    static let substitutesBuiltinFloat = false
+    /// Whether this is a substitution of what was written before: A builtin vector
+    static let substitutesBuiltinVector = false
     /// Whether this is a substitution of what was written before: A function
     static let substitutesFunction = false
     /// Whether this is a substitution of what was written before: A function that has a kind
     static let substitutesSpecialFunction = false
+    /// The types of the standard library that have letters of their own: the name of each, and its letters, which are
+    /// what is after the `S` that is before them
+    static let standardTypes: [(name: StaticString, letters: StaticString)] = [
+      ("Actor", "cA"),
+      ("Array", "a"),
+      ("AsyncIteratorProtocol", "cI"),
+      ("AsyncSequence", "ci"),
+      ("AsyncStream", "cS"),
+      ("AsyncThrowingStream", "cs"),
+      ("AutoreleasingUnsafeMutablePointer", "A"),
+      ("BidirectionalCollection", "K"),
+      ("BinaryFloatingPoint", "B"),
+      ("BinaryInteger", "z"),
+      ("Bool", "b"),
+      ("CancellationError", "cE"),
+      ("Character", "J"),
+      ("CheckedContinuation", "cC"),
+      ("ClosedRange", "N"),
+      ("Collection", "l"),
+      ("Comparable", "L"),
+      ("Decodable", "e"),
+      ("DefaultIndices", "I"),
+      ("Dictionary", "D"),
+      ("Double", "d"),
+      ("Encodable", "E"),
+      ("Equatable", "Q"),
+      ("Executor", "cF"),
+      ("Float", "f"),
+      ("FloatingPoint", "F"),
+      ("Hashable", "H"),
+      ("Int", "i"),
+      ("IteratorProtocol", "t"),
+      ("MainActor", "cM"),
+      ("MutableCollection", "M"),
+      ("Numeric", "j"),
+      ("ObjectIdentifier", "O"),
+      ("Optional", "q"),
+      ("RandomAccessCollection", "k"),
+      ("RandomNumberGenerator", "G"),
+      ("Range", "n"),
+      ("RangeExpression", "X"),
+      ("RangeReplaceableCollection", "m"),
+      ("RawRepresentable", "Y"),
+      ("Sequence", "T"),
+      ("SerialExecutor", "cf"),
+      ("Set", "h"),
+      ("SignedInteger", "Z"),
+      ("Strideable", "x"),
+      ("String", "S"),
+      ("StringProtocol", "y"),
+      ("Substring", "s"),
+      ("Task", "cT"),
+      ("TaskExecutor", "ch"),
+      ("TaskGroup", "cG"),
+      ("TaskPriority", "cP"),
+      ("ThrowingTaskGroup", "cg"),
+      ("UInt", "u"),
+      ("UnownedJob", "cJ"),
+      ("UnownedSerialExecutor", "ce"),
+      ("UnsafeBufferPointer", "R"),
+      ("UnsafeContinuation", "cc"),
+      ("UnsafeCurrentTask", "ct"),
+      ("UnsafeMutableBufferPointer", "r"),
+      ("UnsafeMutablePointer", "p"),
+      ("UnsafeMutableRawBufferPointer", "w"),
+      ("UnsafeMutableRawPointer", "v"),
+      ("UnsafePointer", "P"),
+      ("UnsafeRawBufferPointer", "W"),
+      ("UnsafeRawPointer", "V"),
+      ("UnsignedInteger", "U"),
+    ]
   }
 }

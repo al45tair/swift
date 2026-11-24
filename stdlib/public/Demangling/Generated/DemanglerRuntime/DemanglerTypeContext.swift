@@ -111,7 +111,7 @@ extension _Demangler {
 
     /// Keeps a value and returns its number, or returns nil if the room for values is full.
     mutating func addValue(_ value: Builder.Value) -> Int? {
-      guard valueCount < valuesCapacity else { return nil }
+      guard valueCount < valuesCapacity, valueCount <= Int(Int16.max) else { return nil }
       unsafe valuesBase.unsafelyUnwrapped[valueCount] = value
       valueCount += 1
       return valueCount - 1

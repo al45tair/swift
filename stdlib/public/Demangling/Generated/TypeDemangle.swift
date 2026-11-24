@@ -45,19 +45,24 @@ extension _Demangler {
     let values: Int
     let valueScratch: Int
 
+    /// The most that a number that an entry keeps (of a node, a value, an item or a place in the scratch) can say,
+    /// which is a signed 16 bits.  It isn't more than this, however long the name is.
+    static let numberLimit = 32000
+
     /// Works out each size from the length of the name, times `scale`.
     init(nameLength n: Int, scale: Int) {
-      stack = scale * (8 + n / 8)
-      table = scale * (10 + n / 6)
-      items = scale * (10 + n / 10)
+      let limit = Room.numberLimit
+      stack = min(limit, scale * (8 + n / 8))
+      table = min(limit, scale * (10 + n / 6))
+      items = min(limit, scale * (10 + n / 10))
       scratch = scale * 6
-      nodes = scale * (16 + n / 6)
+      nodes = min(limit, scale * (16 + n / 6))
       kids = scale * (8 + n / 6)
       // Three numbers for each chunk, and two more
       chunks = 3 * scale * (6 + n / 10) + 2
       bytes = scale * (8 + n * 3 / 2)
       raw = scale * 24
-      values = scale * (12 + n / 8)
+      values = min(limit, scale * (12 + n / 8))
       valueScratch = scale * 4
     }
   }

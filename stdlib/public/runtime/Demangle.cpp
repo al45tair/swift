@@ -981,22 +981,14 @@ swift::_buildDemanglingForGenericType(const TypeContextDescriptor *description,
 }
 
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
-// The writer that is generated from the grammar, in `GeneratedMangledNameWriter.swift`, makes
-// the mangled name from a list of operations, which this makes from what the walker built.
-// It returns how long the name is, which can be more than the capacity, and -1 if it can't
-// make the name.
-SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
-intptr_t _swift_generatedWriteMangledName(const uintptr_t *operations, size_t count,
-                                          char *output, size_t capacity);
-
-// The same from the operations as they are read, without a tree of them, for what it knows; it returns -1 for
-// the rest, which the one above writes.
+// The writer that is generated from the grammar, in `GeneratedMangledNameStream.swift`, makes the mangled name from
+// a list of operations as they are read.  It returns how long the name is, which can be more than the capacity, and -1
+// if it can't make the name, which is left to the remangler.
 SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
 intptr_t _swift_generatedStreamMangledName(const uintptr_t *operations, size_t count,
                                            char *output, size_t capacity);
 
-/// Writes the name that the operations say, by the writer that works from them as they come if it can, and by the one
-/// that makes a tree of them if not.  It returns how long the name is, which can be more than the capacity, or -1.
+/// Writes the name that the operations say, and returns how long it is, which can be more than the capacity, or -1.
 static std::atomic<unsigned long long> generatedStreamed{0}, generatedNotStreamed{0};
 /// How many times the writer that works as the operations come left an operation to the other, by the operation
 static std::atomic<unsigned long long> generatedDeclined[32];
@@ -1011,7 +1003,7 @@ static intptr_t writeGeneratedName(const uintptr_t *operations, size_t count, ch
   generatedNotStreamed++;
   if (length <= -2 && -2 - length < 32)
     generatedDeclined[-2 - length]++;
-  return _swift_generatedWriteMangledName(operations, count, output, capacity);
+  return -1;
 }
 
 void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other,
@@ -1023,20 +1015,25 @@ void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned 
 }
 
 namespace {
-// The operations that `GeneratedMangledNameWriter.swift` reads, in the same order
+// The operations that `GeneratedMangledNameStream.swift` reads, in the same order
 enum GeneratedOperation : uintptr_t {
   OpModule, OpNominal, OpProtocol, OpExtension, OpBound, OpNested, OpTuple, OpMetatype,
   OpExistentialMetatype, OpComposition, OpTypeAlias, OpFunction, OpPack, OpInteger,
-  OpNegativeInteger, OpBuiltin, OpBuiltinVector, OpGenericParameter, OpDependentMember,
+  OpNegativeInteger, OpBuiltin, OpBuiltinVector, OpGenericParameter, OpRequirementName,
   OpConstrainedExistential,
   // Where the text of a generic type has `y`, after its base and before its arguments, and where a tuple has `_`,
   // after its first element: the text that comes before is complete, as the writer that works as the operations
-  // come needs, and the one that makes a tree of them doesn't use them
+  // come needs
   OpBoundBegin, OpTupleSeparator,
   // The parts of a function type, in the order that its text has them: the result as `y` if it is `()`; the modifiers
   // that follow a parameter's type; the end of the parameters, which is `y` for none and `t` if they are written as a tuple;
   // and the two places in the attributes where the type that is thrown and the global actor come between them
-  OpEmptyResult, OpParameterModifiers, OpParamsEnd, OpFunctionAttributes1, OpFunctionAttributes2
+  OpEmptyResult, OpParameterModifiers, OpParamsEnd, OpFunctionAttributes1, OpFunctionAttributes2,
+  // The parts of a requirement of a constrained existential, in the order of its text: the name of the associated type that
+  // is constrained, after the other type, and what ends the requirement, after the protocol of the name if it has one
+  OpRequirementEnd,
+  // The label of the element of a tuple that was just written, if it has one: a name
+  OpTupleLabel
 };
 
 // What a builtin type is, for `OpBuiltin`, in the same order as in the Swift file
@@ -1409,6 +1406,43 @@ struct GeneratedReplay {
 
   /// Replays a node, unless a failure has happened, and fails if the nesting is deeper than 64.
   /// Records the kind of the first node that fails in `why`.
+  /// A requirement that a type is the same as an associated type of the type that is constrained: the other
+  /// type, the name and the protocol of the associated type, and the parameter that has it.  Only a member of
+  /// `Self` or of a generic parameter is written this way.
+  void requirementOf(NodePointer subject, NodePointer other) {
+    while (subject->getKind() == Node::Kind::Type && subject->getNumChildren() == 1)
+      subject = subject->getFirstChild();
+    if (subject->getKind() != Node::Kind::DependentMemberType || subject->getNumChildren() != 2)
+      return void(ok = false);
+    auto base = subject->getFirstChild();
+    while (base->getKind() == Node::Kind::Type && base->getNumChildren() == 1)
+      base = base->getFirstChild();
+    uintptr_t depth, index;
+    if (base->getKind() == Node::Kind::ConstrainedExistentialSelf) {
+      depth = index = (uintptr_t)-1;
+    } else if (base->getKind() == Node::Kind::DependentGenericParamType && base->getNumChildren() == 2) {
+      depth = base->getChild(0)->getIndex();
+      index = base->getChild(1)->getIndex();
+    } else {
+      return void(ok = false);
+    }
+    auto reference = subject->getChild(1);
+    if (reference->getKind() != Node::Kind::DependentAssociatedTypeRef ||
+        reference->getNumChildren() == 0 || reference->getNumChildren() > 2 ||
+        reference->getFirstChild()->getKind() != Node::Kind::Identifier)
+      return void(ok = false);
+    replay(other);
+    ops.push_back(OpRequirementName);
+    name(reference->getFirstChild()->getText());
+    bool inProtocol = reference->getNumChildren() == 2;
+    if (inProtocol)
+      protocol(reference->getChild(1), true);
+    ops.push_back(OpRequirementEnd);
+    ops.push_back(inProtocol);
+    ops.push_back(depth);
+    ops.push_back(index);
+  }
+
   void replay(NodePointer node) {
     if (!ok)
       return;
@@ -1485,6 +1519,11 @@ struct GeneratedReplay {
         if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
           return void(ok = false);
         replay(element->getLastChild());
+        auto label = element->getFirstChild();
+        if (label->getKind() == Node::Kind::TupleElementName && element->getNumChildren() == 2) {
+          ops.push_back(OpTupleLabel);
+          name(label->getText());
+        }
         if (first)
           ops.push_back(OpTupleSeparator);
         first = false;
@@ -1592,35 +1631,23 @@ struct GeneratedReplay {
       ops.push_back((uintptr_t)-1);
       ops.push_back((uintptr_t)-1);
       return;
-    case Node::Kind::DependentMemberType: {
-      // The base, and then the protocol if the associated type has one
-      if (node->getNumChildren() != 2)
-        return void(ok = false);
-      auto reference = node->getChild(1);
-      if (reference->getKind() != Node::Kind::DependentAssociatedTypeRef ||
-          reference->getNumChildren() == 0 || reference->getNumChildren() > 2 ||
-          reference->getFirstChild()->getKind() != Node::Kind::Identifier)
-        return void(ok = false);
-      replay(node->getFirstChild());
-      bool inProtocol = reference->getNumChildren() == 2;
-      if (inProtocol)
-        protocol(reference->getChild(1), true);
-      ops.push_back(OpDependentMember);
-      ops.push_back(inProtocol);
-      return name(reference->getFirstChild()->getText());
-    }
     case Node::Kind::ConstrainedExistential: {
       if (node->getNumChildren() != 2 ||
-          node->getChild(1)->getKind() != Node::Kind::ConstrainedExistentialRequirementList)
+          node->getChild(1)->getKind() != Node::Kind::ConstrainedExistentialRequirementList ||
+          node->getChild(1)->getNumChildren() == 0)
         return void(ok = false);
       replay(node->getFirstChild());
       auto requirements = node->getChild(1);
+      bool first = true;
       for (auto requirement : *requirements) {
         if (requirement->getKind() != Node::Kind::DependentGenericSameTypeRequirement ||
             requirement->getNumChildren() != 2)
           return void(ok = false);
-        replay(requirement->getChild(0));
-        replay(requirement->getChild(1));
+        requirementOf(requirement->getChild(0), requirement->getChild(1));
+        // The `_` comes after the first requirement
+        if (first)
+          ops.push_back(OpTupleSeparator);
+        first = false;
       }
       ops.push_back(OpConstrainedExistential);
       ops.push_back(requirements->getNumChildren());
@@ -1984,18 +2011,10 @@ struct GeneratedWalker : GeneratedReplay {
     }
     case MetadataKind::Tuple: {
       auto tuple = static_cast<const TupleTypeMetadata *>(type);
-      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
-        walk(tuple->getElement(i).Type);
-        if (i == 0)
-          ops.push_back(OpTupleSeparator);
-      }
-      ops.push_back(OpTuple);
-      ops.push_back(tuple->NumElements);
-      const char *labels = tuple->Labels;
-      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
-        // A label is up to the next space, and there is none if it is empty
-        const char *start = nullptr;
-        size_t length = 0;
+      // A label is up to the next space, and there is none if it is empty
+      auto nextLabel = [](const char *&labels, const char *&start, size_t &length) {
+        start = nullptr;
+        length = 0;
         if (labels) {
           if (const char *space = strchr(labels, ' ')) {
             if (labels != space)
@@ -2003,6 +2022,28 @@ struct GeneratedWalker : GeneratedReplay {
             labels = space + 1;
           }
         }
+      };
+      const char *labels = tuple->Labels;
+      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
+        walk(tuple->getElement(i).Type);
+        const char *start;
+        size_t length;
+        nextLabel(labels, start, length);
+        if (start) {
+          ops.push_back(OpTupleLabel);
+          ops.push_back(reinterpret_cast<uintptr_t>(start));
+          ops.push_back(length);
+        }
+        if (i == 0)
+          ops.push_back(OpTupleSeparator);
+      }
+      ops.push_back(OpTuple);
+      ops.push_back(tuple->NumElements);
+      labels = tuple->Labels;
+      for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
+        const char *start;
+        size_t length;
+        nextLabel(labels, start, length);
         ops.push_back(reinterpret_cast<uintptr_t>(start));
         ops.push_back(length);
         ops.push_back(0);

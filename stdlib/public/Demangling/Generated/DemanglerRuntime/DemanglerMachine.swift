@@ -216,7 +216,7 @@ extension _Demangler {
     /// The text of some bytes of the name
     mutating func inputNode(_ start: Int, _ end: Int) throws(DemangleError) -> Int32 {
       guard end > start else { return 0 }
-      guard nodeCount < nodes.count else { throw .nodesFull(position: position) }
+      guard nodeCount < nodes.count, nodeCount <= Int(Int16.max) else { throw .nodesFull(position: position) }
       let id = nodeCount
       unsafe nodes[unchecked: id] = Node(tag: .input, length: Int32(truncatingIfNeeded: end - start),
                        payload: UInt64(truncatingIfNeeded: start) << 32 | UInt64(truncatingIfNeeded: end))
@@ -253,7 +253,7 @@ extension _Demangler {
     mutating func append(_ text: StaticString) throws(DemangleError) {
       let count = text.utf8CodeUnitCount
       guard count > 0 else { return }
-      guard nodeCount < nodes.count else { throw .nodesFull(position: position) }
+      guard nodeCount < nodes.count, nodeCount <= Int(Int16.max) else { throw .nodesFull(position: position) }
       let id = nodeCount
       unsafe nodes[unchecked: id] = Node(tag: .literal, length: Int32(truncatingIfNeeded: count),
                        payload: UInt64(UInt(bitPattern: text.utf8Start)))
@@ -270,7 +270,7 @@ extension _Demangler {
         kidCount = mark
         return unsafe kids[unchecked: mark]
       }
-      guard nodeCount < nodes.count else { throw .nodesFull(position: position) }
+      guard nodeCount < nodes.count, nodeCount <= Int(Int16.max) else { throw .nodesFull(position: position) }
       let id = nodeCount
       unsafe nodes[unchecked: id] = Node(tag: .list, length: textLength,
                        payload: UInt64(truncatingIfNeeded: mark) << 32 | UInt64(truncatingIfNeeded: count))
@@ -490,7 +490,7 @@ extension _Demangler {
     /// The text that was written to `bytes` since `start`
     mutating func generatedNode(from start: Int) throws(DemangleError) -> Int32 {
       guard byteCount > start else { return 0 }
-      guard nodeCount < nodes.count else { throw .nodesFull(position: position) }
+      guard nodeCount < nodes.count, nodeCount <= Int(Int16.max) else { throw .nodesFull(position: position) }
       let id = nodeCount
       unsafe nodes[unchecked: id] = Node(tag: .generated, length: Int32(truncatingIfNeeded: byteCount - start),
                        payload: UInt64(truncatingIfNeeded: start) << 32 | UInt64(truncatingIfNeeded: byteCount))

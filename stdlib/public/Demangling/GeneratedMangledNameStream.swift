@@ -16,8 +16,79 @@
 // is the same as one that was written before is replaced by a reference to that, and what was written for it is
 // taken back, which is why every value keeps what the writer was in before it.
 //
-// It knows a part of what `GeneratedMangledNameWriter.swift` does: modules, types and aliases, generic types,
-// metatypes and tuples.  It says it can't (`-1`) for anything else, which is left to that.
+// The runtime makes the operations (`GeneratedWalker` and `GeneratedReplay` in `Demangle.cpp`); this reads them.  It says
+// it can't (`-1`) for a name that it has no room for or that has something it doesn't write, which is left to the remangler.
+
+/// What a builtin type is, for `Operation.builtin`
+private enum BuiltinOperand: UInt {
+  case integer = 0, float, rawPointer, nativeObject, bridgeObject, unsafeValueBuffer
+  case defaultActorStorage, nonDefaultDistributedActorStorage, executor, word, unknownObject
+  case intLiteral
+}
+
+/// The operations, with the words that follow each in the list.  A name is a pointer and a length.  The list is in
+/// postfix order, and in the order of the text that is written: an operation that has operands takes the values that were
+/// made before it, and the operations that are only for text (`boundBegin`, `tupleSeparator`, and the parts of a function
+/// and of a requirement) come where that text goes.
+private enum Operation: UInt {
+  /// A module: its name
+  case module = 0
+  /// A type that is declared: a kind, how its name is written (bit 0: it is a related entity), and the name (and
+  /// what it is related by, if it is a related entity); the context that it is in is the value before it
+  case nominal = 1
+  /// A protocol: how its name is written (bit 0: a related entity, bit 1: as a type), and the name; the context is the
+  /// value before it
+  case `protocol` = 2
+  /// An extension: the context that is extended is the value before the module
+  case `extension` = 3
+  /// A generic type: how many arguments, which are the values before it, after the type
+  case bound = 4
+  /// A type in a type that has arguments: how many levels, how many arguments each has, and the arguments, after the type
+  case nested = 5
+  /// A tuple: how many elements, and for each its label (a name, or null, which is written by `tupleLabel`) and whether it
+  /// is variadic
+  case tuple = 6
+  case metatype = 7
+  case existentialMetatype = 8
+  /// A composition of protocols: how many, and a kind: 0 for just them, 1 for `AnyObject` too and 2 for a superclass,
+  /// which is the value after them
+  case composition = 9
+  /// A type alias: how its name is written, and the name; the context is the value before it
+  case typeAlias = 10
+  /// A function type: its flags, how many parameters, and the flags of each; the types are written before it, in the order
+  /// of the text, and these words say how the rest is written
+  case function = 11
+  /// A pack: how many elements, which are the values before it
+  case pack = 12
+  case integer = 13
+  case negativeInteger = 14
+  /// A builtin type: which (a `BuiltinOperand`), and how many bits if it is an integer or a float
+  case builtin = 15
+  /// A vector of the builtin type before it: how many
+  case builtinVector = 16
+  /// A generic parameter: its depth and its index
+  case genericParameter = 17
+  /// The name of the associated type that a requirement of a constrained existential is on, after the other type of the
+  /// requirement
+  case requirementName = 18
+  /// A protocol composition with requirements that two types are the same: how many, which are the values before it,
+  /// after the composition
+  case constrainedExistential = 19
+  /// Where the text of a generic type has `y`, after its base, and where a list has `_`, after its first
+  case boundBegin = 20
+  case tupleSeparator = 21
+  /// The result of a function that is `()`, which has the text `y`, and the parts of a function in the order of its text
+  case emptyResult = 22
+  case parameterModifiers = 23
+  case paramsEnd = 24
+  case functionAttributes1 = 25
+  case functionAttributes2 = 26
+  /// The end of a requirement of a constrained existential: whether the name has a protocol, which is the value before
+  /// it, and the depth and the index of the parameter that has the associated type
+  case requirementEnd = 27
+  /// The label of the element of a tuple that was written just before: a name
+  case tupleLabel = 28
+}
 
 /// The text that the grammar says, which is generated.
 @available(SwiftStdlib 6.4, *)
@@ -87,25 +158,13 @@ private struct StandardTypes {
   }
 
   init() {
-    var entries: [(String, [UInt8])] = []
-    // What the table writes for each, which is `S` and the letters, or `Sc` and the letter of the second set
-    for (name, tag) in writerTable.standardTypes {
-      var writer = _Demangler.TypeWriter(
-        nodes: [_Demangler.WriterNode(method: .knownType, arguments: [.caseName(tag)])], table: writerTable)
-      if let text = writer.write(0) { entries.append((name, Array(text.dropFirst()))) }
-    }
-    for (name, tag) in writerTable.secondStandardTypes {
-      var writer = _Demangler.TypeWriter(
-        nodes: [_Demangler.WriterNode(method: .knownType, arguments: [.data(.second, [.caseName(tag)])])],
-        table: writerTable)
-      if let text = writer.write(0) { entries.append((name, Array(text.dropFirst()))) }
-    }
+    let entries = StreamText.standardTypes
     chains = [Int16](repeating: 0, count: entries.count)
     for (index, entry) in entries.enumerated() {
-      let bytes = Array(entry.0.utf8)
+      let bytes = Array(UnsafeBufferPointer(start: entry.name.utf8Start, count: entry.name.utf8CodeUnitCount))
       nameBytes += bytes
       nameStarts.append(Int32(nameBytes.count))
-      letterBytes += entry.1
+      letterBytes += Array(UnsafeBufferPointer(start: entry.letters.utf8Start, count: entry.letters.utf8CodeUnitCount))
       letterStarts.append(Int32(letterBytes.count))
       guard let first = bytes.first, let last = bytes.last else { continue }
       let h = StandardTypes.hash(length: bytes.count, first: first, middle: bytes[bytes.count / 2], last: last)
@@ -155,7 +214,8 @@ private struct StreamWriter: ~Copyable {
   /// The names that were met: where the bytes of each are in `nameBytes`, and how long
   var nameOffsets = InlineArray<20, Int32>(uninitialized: ())
   var nameLengths = InlineArray<20, Int32>(uninitialized: ())
-  /// What each name is, if it is one that the writer knows: 1 `Swift`, 2 `__C_Synthesized`, 3 `__C` and 4 `Optional`
+  /// What each name is, if it is one that the writer knows: 1 `Swift`, 2 `__C_Synthesized`, 3 `__C`, 4 `Optional`, and 5 for
+  /// one that has bytes that aren't ASCII
   var nameKinds = InlineArray<20, Int8>(uninitialized: ())
   var nameBytes = InlineArray<320, UInt8>(uninitialized: ())
   var nameByteCount = 0
@@ -308,16 +368,17 @@ private struct StreamWriter: ~Copyable {
       if same { return Int32(index) }
     }
     guard nameCount < 20, nameByteCount + length <= 320 else { failed = true; return 0 }
+    var hasNonASCII = false
     for k in 0..<length {
       let byte = unsafe pointer[k]
-      // Punycode is left to the other writer
-      if byte >= 0x80 { failed = true }
+      if byte >= 0x80 { hasNonASCII = true }
       nameBytes[nameByteCount + k] = byte
     }
     nameOffsets[nameCount] = Int32(nameByteCount)
     nameLengths[nameCount] = Int32(length)
     nameKinds[nameCount] = Int8(
-      isBytes(nameByteCount, length, StreamText.moduleNameSwift) ? 1
+      hasNonASCII ? 5
+        : isBytes(nameByteCount, length, StreamText.moduleNameSwift) ? 1
         : isBytes(nameByteCount, length, StreamText.moduleNameSynthesized) ? 2
         : isBytes(nameByteCount, length, StreamText.moduleNameC) ? 3
         : isBytes(nameByteCount, length, StreamText.optionalName) ? 4 : 0)
@@ -336,7 +397,7 @@ private struct StreamWriter: ~Copyable {
   // MARK: Substitutions
 
   /// Writes a substitution letter as part of the run of substitutions that came just before, if the letter
-  /// can be merged with it, which `GeneratedMangledNameWriter` explains: the same letter again gets a count,
+  /// can be merged with it, the same letter again gets a count,
   /// and another letter makes a word of the run.  Returns false, and starts a new run, if it can't.
   mutating func tryMerge(_ subst: UInt8, standard: Bool) -> Bool {
     if mergeCount > 0, mergeCount < 2048, outCount == mergePosition + mergeSize, mergeStandard == standard {
@@ -421,6 +482,10 @@ private struct StreamWriter: ~Copyable {
   mutating func writeIdentifier(_ name: Int32) {
     let base = Int(nameOffsets[Int(name)])
     let length = Int(nameLengths[Int(name)])
+    if nameKinds[Int(name)] == 5 {
+      writePunycode(base: base, length: length)
+      return
+    }
     var wordsInBuffer = wordCount
     var replacementPositions = InlineArray<16, Int>(repeating: 0)
     var replacementIndices = InlineArray<16, Int>(repeating: 0)
@@ -497,6 +562,103 @@ private struct StreamWriter: ~Copyable {
     }
   }
 
+  /// Writes an identifier that has characters that aren't ASCII as `00`, the length of its punycode, and the punycode,
+  /// which has no words substituted in it.  The punycode is Swift's: RFC 3492 with `_` for the delimiter and `a` to `z`
+  /// and `A` to `J` for the digits, and the ASCII characters that a symbol can't have are moved to 0xD800 and up.
+  mutating func writePunycode(base: Int, length: Int) {
+    var points = InlineArray<96, UInt32>(repeating: 0)
+    var pointCount = 0
+    var at = 0
+    while at < length {
+      let first = nameBytes[base + at]
+      var size = 1
+      var value = UInt32(first)
+      var least: UInt32 = 0
+      if first >= 0xF0 && first < 0xF8 { size = 4; value = UInt32(first & 0x07); least = 0x10000 }
+      else if first >= 0xE0 && first < 0xF0 { size = 3; value = UInt32(first & 0x0F); least = 0x800 }
+      else if first >= 0xC0 && first < 0xE0 { size = 2; value = UInt32(first & 0x1F); least = 0x80 }
+      else if first >= 0x80 { failed = true; return }
+      guard at + size <= length, pointCount < 96 else { failed = true; return }
+      if size > 1 {
+        for k in 1..<size {
+          let byte = nameBytes[base + at + k]
+          guard byte & 0xC0 == 0x80 else { failed = true; return }
+          value = (value << 6) | UInt32(byte & 0x3F)
+        }
+        guard value >= least, value <= 0x10FFFF, !(value >= 0xD800 && value < 0xE000) else { failed = true; return }
+      } else {
+        let isSymbol = (first >= 48 && first <= 57) || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)
+          || first == 95 || first == 36
+        if !isSymbol { value += 0xD800 }
+      }
+      points[pointCount] = value
+      pointCount += 1
+      at += size
+    }
+    var result = InlineArray<192, UInt8>(repeating: 0)
+    var resultCount = 0
+    func digit(_ d: Int) -> UInt8 { return d < 26 ? UInt8(ascii: "a") + UInt8(d) : UInt8(ascii: "A") + UInt8(d - 26) }
+    let punycodeBase = 36, minimum = 1, maximum = 26, skew = 38, damp = 700
+    var n: UInt32 = 128
+    var delta = 0
+    var bias = 72
+    var handled = 0
+    for index in 0..<pointCount where points[index] < 0x80 {
+      guard resultCount < 192 else { failed = true; return }
+      result[resultCount] = UInt8(points[index])
+      resultCount += 1
+      handled += 1
+    }
+    let basic = handled
+    if basic > 0 { result[resultCount] = UInt8(ascii: "_"); resultCount += 1 }
+    while handled < pointCount {
+      var m: UInt32 = 0x10FFFF
+      for index in 0..<pointCount where points[index] >= n && points[index] < m { m = points[index] }
+      let (product, overflow) = Int(m - n).multipliedReportingOverflow(by: handled + 1)
+      guard !overflow, delta <= Int.max - product else { failed = true; return }
+      delta += product
+      n = m
+      for index in 0..<pointCount {
+        let c = points[index]
+        if c < n { delta += 1 }
+        if c == n {
+          var q = delta
+          var k = punycodeBase
+          while true {
+            let t = k <= bias ? minimum : k >= bias + maximum ? maximum : k - bias
+            if q < t { break }
+            guard resultCount < 191 else { failed = true; return }
+            result[resultCount] = digit(t + ((q - t) % (punycodeBase - t)))
+            resultCount += 1
+            q = (q - t) / (punycodeBase - t)
+            k += punycodeBase
+          }
+          guard resultCount < 191 else { failed = true; return }
+          result[resultCount] = digit(q)
+          resultCount += 1
+          // Adjusts the bias after a number, as RFC 3492 section 6.1 says
+          var adjusted = handled == basic ? delta / damp : delta / 2
+          adjusted += adjusted / (handled + 1)
+          var step = 0
+          while adjusted > ((punycodeBase - minimum) * maximum) / 2 {
+            adjusted /= punycodeBase - minimum
+            step += punycodeBase
+          }
+          bias = step + (((punycodeBase - minimum + 1) * adjusted) / (adjusted + skew))
+          delta = 0
+          handled += 1
+        }
+      }
+      delta += 1
+      n += 1
+    }
+    append(UInt8(ascii: "0"))
+    append(UInt8(ascii: "0"))
+    appendNumber(resultCount)
+    if resultCount > 0, result[0] >= 48 && result[0] <= 57 || result[0] == UInt8(ascii: "_") { append(UInt8(ascii: "_")) }
+    for index in 0..<resultCount { append(result[index]) }
+  }
+
   /// Writes an identifier, or a reference to it if it was written before, and records it for later.
   mutating func writeIdentifierWithSubstitution(_ name: Int32) {
     if let index = findSubstitution(isIdentifier: 1, id: name, limit: substitutionCount) {
@@ -538,15 +700,15 @@ private struct StreamWriter: ~Copyable {
 
   /// A type that is declared, or an alias: the context that it is in is the last value, then its name and the letters
   /// that say what it is.  It is written as a letter of the standard library if it is one that has it.
-  mutating func declared(kind: Int32, name: Int32, letters: StaticString) {
+  mutating func declared(kind: Int32, name: Int32, letters: StaticString, related: Int32 = -1) {
     guard frameCount >= 1 else { failed = true; return }
     let parent = frames[frameCount - 1]
     frameCount -= 1
     let before = parent.before
-    let id = cons(1, kind, Int32(parent.id), name, count: 4)
+    let id = cons(1, kind + 16 * (related + 1), Int32(parent.id), name, count: 4)
 
     // A type of the standard library is its letter, or `S` and its letters, and the module isn't written
-    if parent.flags & 1 != 0 && kind != 4 {
+    if parent.flags & 1 != 0 && kind != 4 && related < 0 {
       let start = Int(nameOffsets[Int(name)])
       let length = Int(nameLengths[Int(name)])
       let found = standardTypes.find(nameBytes.span, start: start, length: length)
@@ -574,9 +736,17 @@ private struct StreamWriter: ~Copyable {
       }
     }
     writeIdentifierWithSubstitution(name)
+    if related >= 0 { writeRelated(related) }
     append(letters)
     if kind == 4 ? StreamText.substitutesAlias : StreamText.substitutesDeclared { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// What follows the name of a related entity: the letter, and what it is related by.
+  mutating func writeRelated(_ discriminator: Int32) {
+    append(StreamText.relatedLetters)
+    let start = Int(nameOffsets[Int(discriminator)])
+    for index in 0..<Int(nameLengths[Int(discriminator)]) { append(nameBytes[start + index]) }
   }
 
   /// A generic type: the base, and then the arguments, which are the last values.  The base and the arguments are
@@ -630,13 +800,13 @@ private struct StreamWriter: ~Copyable {
 
   /// A protocol: the context that it is in is the last value, then its name.  It is written as a letter of the standard
   /// library if it is one that has it.  It isn't substituted as a value, but its name is as an identifier.
-  mutating func protocolType(name: Int32) {
+  mutating func protocolType(name: Int32, asType: Bool, related: Int32 = -1) {
     guard frameCount >= 1 else { failed = true; return }
     let parent = frames[frameCount - 1]
     frameCount -= 1
     let before = parent.before
-    let id = cons(2, Int32(parent.id), name, count: 3)
-    if parent.flags & 1 != 0 {
+    let id = cons(asType ? 102 : 2, Int32(parent.id), name + 64 * (related + 1), count: 3)
+    if parent.flags & 1 != 0 && related < 0 {
       let start = Int(nameOffsets[Int(name)])
       let length = Int(nameLengths[Int(name)])
       if let found = standardTypes.find(nameBytes.span, start: start, length: length) {
@@ -658,8 +828,152 @@ private struct StreamWriter: ~Copyable {
       }
     }
     writeIdentifierWithSubstitution(name)
-    if StreamText.substitutesProtocol { substitute(id: id, before: before) }
+    if related >= 0 { writeRelated(related) }
+    if asType {
+      append(StreamText.protocolTypeLetters)
+      if StreamText.substitutesProtocolType { substitute(id: id, before: before) }
+    } else if StreamText.substitutesProtocol {
+      substitute(id: id, before: before)
+    }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// Writes the index of a generic parameter that follows `q` or the letters of a requirement: `s` for the `Self` of a
+  /// constrained existential, `z` for the first, a number and `_` for another of the first depth, and `d` and the
+  /// depth and the index for another depth.
+  mutating func appendParameterIndex(depth: Int, index: Int) {
+    if depth == -1 {
+      append(UInt8(ascii: "s"))
+    } else if depth != 0 {
+      append(UInt8(ascii: "d"))
+      appendIndex(depth - 1)
+      appendIndex(index)
+    } else if index != 0 {
+      appendIndex(index - 1)
+    } else {
+      append(UInt8(ascii: "z"))
+    }
+  }
+
+  /// A builtin type: which one, and how many bits if it is an integer or a float.
+  mutating func builtin(kind: BuiltinOperand, bits: Int) {
+    let before = state()
+    var substitutes = StreamText.substitutesBuiltin
+    switch kind {
+      case .integer:
+        append(StreamText.builtinIntegerLetters)
+        appendNumber(bits)
+        append(StreamText.builtinIntegerEndLetters)
+        substitutes = StreamText.substitutesBuiltinInteger
+      case .float:
+        append(StreamText.builtinFloatLetters)
+        appendNumber(bits)
+        append(StreamText.builtinFloatEndLetters)
+        substitutes = StreamText.substitutesBuiltinFloat
+      case .rawPointer: append(StreamText.builtinRawPointerLetters)
+      case .nativeObject: append(StreamText.builtinNativeObjectLetters)
+      case .bridgeObject: append(StreamText.builtinBridgeObjectLetters)
+      case .unsafeValueBuffer: append(StreamText.builtinUnsafeValueBufferLetters)
+      case .defaultActorStorage: append(StreamText.builtinDefaultActorStorageLetters)
+      case .nonDefaultDistributedActorStorage: append(StreamText.builtinNonDefaultDistributedActorStorageLetters)
+      case .executor: append(StreamText.builtinExecutorLetters)
+      case .word: append(StreamText.builtinWordLetters)
+      case .unknownObject: append(StreamText.builtinUnknownObjectLetters)
+      case .intLiteral: append(StreamText.builtinIntLiteralLetters)
+    }
+    let id = cons(15, Int32(kind.rawValue), Int32(truncatingIfNeeded: bits), count: 3)
+    if substitutes { substitute(id: id, before: before) }
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A vector of the builtin type that is the last value: how many it has.
+  mutating func builtinVector(count: Int) {
+    guard frameCount >= 1 else { failed = true; return }
+    let element = frames[frameCount - 1]
+    frameCount -= 1
+    append(StreamText.builtinVectorLetters)
+    appendNumber(count)
+    append(StreamText.builtinVectorEndLetters)
+    let id = cons(16, Int32(element.id), Int32(truncatingIfNeeded: count), count: 3)
+    if StreamText.substitutesBuiltinVector { substitute(id: id, before: element.before) }
+    push(Frame(before: element.before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// The label of the element of a tuple that is the last value, which is written after it.
+  mutating func tupleLabel(_ name: Int32) {
+    guard frameCount >= 1 else { failed = true; return }
+    writeIdentifierWithSubstitution(name)
+    let element = frames[frameCount - 1]
+    frames[frameCount - 1].id = Int16(truncatingIfNeeded: cons(28, Int32(element.id), name, count: 3))
+  }
+
+  /// A generic parameter, as a type.
+  mutating func genericParameter(depth: Int, index: Int) {
+    let before = state()
+    if depth == 0 && index == 0 {
+      append(StreamText.genericParameterFirstLetters)
+    } else {
+      append(StreamText.genericParameterLetters)
+      appendParameterIndex(depth: depth, index: index)
+    }
+    let id = cons(17, Int32(truncatingIfNeeded: depth), Int32(truncatingIfNeeded: index), count: 3)
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// The name of the associated type that a requirement is on, which is written after the other type of the
+  /// requirement.  It is a value of the stack until the requirement ends.
+  mutating func requirementName(_ name: Int32) {
+    let before = state()
+    writeIdentifierWithSubstitution(name)
+    push(Frame(before: before, id: Int16(truncatingIfNeeded: name), flags: 4))
+  }
+
+  /// Makes what can be substituted of an associated type that a requirement is on, but doesn't write a reference to it
+  /// if it was written before, as the text of the requirement isn't the text of the type.
+  mutating func registerSubstitution(id: Int32) {
+    if findSubstitution(isIdentifier: 0, id: id, limit: substitutionCount) != nil { failed = true; return }
+    guard substitutionCount < 32 else { failed = true; return }
+    substitutions[substitutionCount] = Substitution(isIdentifier: 0, id: id)
+    substitutionCount += 1
+  }
+
+  /// The end of a requirement that a type is the same as an associated type of a parameter: the other type, the name,
+  /// and the protocol of the name if it has one, are the last values.
+  mutating func requirementEnd(inProtocol: Bool, depth: Int, index: Int) {
+    guard frameCount >= (inProtocol ? 3 : 2) else { failed = true; return }
+    var protocolId: Int32 = 0
+    if inProtocol {
+      protocolId = Int32(frames[frameCount - 1].id)
+      frameCount -= 1
+    }
+    let name = frames[frameCount - 1]
+    let other = frames[frameCount - 2]
+    guard name.flags == 4 else { failed = true; return }
+    frameCount -= 2
+    let parameter = cons(17, Int32(truncatingIfNeeded: depth), Int32(truncatingIfNeeded: index), count: 3)
+    let subject = cons(18, parameter, Int32(name.id), protocolId, count: 4)
+    let id = cons(27, Int32(other.id), subject, count: 3)
+    // If the associated type was written before, the requirement is the other type and a reference to it
+    if let found = findSubstitution(isIdentifier: 0, id: subject, limit: Int(name.before.substitutions)) {
+      restore(name.before)
+      writeSubstitution(found)
+      append(StreamText.requirementSubstitutedLetters)
+    } else {
+      append(StreamText.requirementSameTypeLetters)
+      appendParameterIndex(depth: depth, index: index)
+      if StreamText.substitutesRequirementSubject { registerSubstitution(id: subject) }
+    }
+    push(Frame(before: other.before, id: Int16(truncatingIfNeeded: id), flags: 0))
+  }
+
+  /// A constrained existential: the composition of protocols and then the requirements, which are the last values.
+  mutating func constrainedExistential(count: Int) {
+    guard count >= 1, count <= 4, frameCount >= count + 1 else { failed = true; return }
+    let layout = frames[frameCount - count - 1]
+    let id = consOfFrames(19, frameCount - count - 1, count + 1)
+    append(StreamText.constrainedExistentialLetters)
+    frameCount -= count + 1
+    push(Frame(before: layout.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
   /// A composition of protocols: the protocols, which are the last values, with `_` after the first, and then the
@@ -858,12 +1172,15 @@ private struct StreamWriter: ~Copyable {
   mutating func run() -> Bool {
     while position < operationCount && !failed {
       guard let code = next() else { return false }
-      switch code {
-        case 0:
+      guard let operation = Operation(rawValue: code) else { declined = Int(code); return false }
+      switch operation {
+        case .module:
           guard let name = readName() else { return false }
           module(name)
-        case 1:
-          guard let kind = next(), let style = next(), style == 0, let name = readName() else { return false }
+        case .nominal:
+          guard let kind = next(), let style = next(), style <= 1, let name = readName() else { return false }
+          var related: Int32 = -1
+          if style == 1 { guard let other = readName() else { return false }; related = other }
           let letters: StaticString
           switch kind {
             case 0: letters = StreamText.classLetters
@@ -871,24 +1188,48 @@ private struct StreamWriter: ~Copyable {
             case 2: letters = StreamText.structureLetters
             default: letters = StreamText.otherLetters
           }
-          declared(kind: Int32(kind), name: name, letters: letters)
-        case 10:
-          guard let style = next(), style == 0, let name = readName() else { return false }
-          declared(kind: 4, name: name, letters: StreamText.aliasLetters)
-        case 4:
+          declared(kind: Int32(kind), name: name, letters: letters, related: related)
+        case .typeAlias:
+          guard let style = next(), style <= 1, let name = readName() else { return false }
+          var related: Int32 = -1
+          if style == 1 { guard let other = readName() else { return false }; related = other }
+          declared(kind: 4, name: name, letters: StreamText.aliasLetters, related: related)
+        case .bound:
           guard let argumentCount = next() else { return false }
           bound(count: Int(argumentCount))
-        case 20:
+        case .boundBegin:
           // The arguments of a generic type begin: `y`, unless the base is Optional, which has none
           guard frameCount >= 1 else { return false }
           if frames[frameCount - 1].flags & 2 == 0 { append(StreamText.boundBeginLetters) }
-        case 21:
+        case .tupleSeparator:
           append(StreamText.listSeparatorLetters)
-        case 2:
-          // A protocol that is a type, or one that is a related entity, is left to the other
-          guard let style = next(), style == 0, let name = readName() else { return false }
-          protocolType(name: name)
-        case 5:
+        case .`protocol`:
+          guard let style = next(), style <= 3, let name = readName() else { return false }
+          var related: Int32 = -1
+          if style & 1 != 0 { guard let other = readName() else { return false }; related = other }
+          protocolType(name: name, asType: style & 2 != 0, related: related)
+        case .builtin:
+          guard let kind = next(), let which = BuiltinOperand(rawValue: kind), let bits = next() else { return false }
+          builtin(kind: which, bits: Int(bits))
+        case .builtinVector:
+          guard let count = next() else { return false }
+          builtinVector(count: Int(count))
+        case .tupleLabel:
+          guard let name = readName() else { return false }
+          tupleLabel(name)
+        case .genericParameter:
+          guard let depth = next(), let index = next() else { return false }
+          genericParameter(depth: Int(bitPattern: depth), index: Int(bitPattern: index))
+        case .requirementName:
+          guard let name = readName() else { return false }
+          requirementName(name)
+        case .requirementEnd:
+          guard let inProtocol = next(), let depth = next(), let index = next() else { return false }
+          requirementEnd(inProtocol: inProtocol != 0, depth: Int(bitPattern: depth), index: Int(bitPattern: index))
+        case .constrainedExistential:
+          guard let count = next() else { return false }
+          constrainedExistential(count: Int(count))
+        case .nested:
           guard let levelCount = next(), levelCount <= 5 else { return false }
           var counts: [Int] = []
           for _ in 0..<Int(levelCount) {
@@ -896,61 +1237,58 @@ private struct StreamWriter: ~Copyable {
             counts.append(Int(count))
           }
           nested(counts: counts)
-        case 8:
+        case .existentialMetatype:
           existentialMetatype()
-        case 12:
+        case .pack:
           guard let elementCount = next() else { return false }
           pack(count: Int(elementCount))
-        case 13:
+        case .integer:
           guard let value = next() else { return false }
           integer(Int(bitPattern: value))
-        case 14:
+        case .negativeInteger:
           guard let magnitude = next() else { return false }
           integer(-Int(bitPattern: magnitude))
-        case 22:
+        case .emptyResult:
           emptyResult()
-        case 23:
+        case .parameterModifiers:
           guard let bits = next() else { return false }
           parameterModifiers(Int(bits))
-        case 24:
+        case .paramsEnd:
           guard let wrapped = next(), let parameterCount = next() else { return false }
           paramsEnd(wrapped: wrapped != 0, count: Int(parameterCount))
-        case 25:
+        case .functionAttributes1:
           guard let flags = next() else { return false }
           functionAttributes1(Int(flags))
-        case 26:
+        case .functionAttributes2:
           guard let flags = next() else { return false }
           functionAttributes2(Int(flags))
-        case 11:
+        case .function:
           guard let flags = next(), let parameterCount = next() else { return false }
           for _ in 0..<Int(parameterCount) { guard next() != nil else { return false } }
           functionEnd(flags: Int(flags), parameterCount: Int(parameterCount))
-        case 3:
+        case .`extension`:
           extensionContext()
-        case 9:
+        case .composition:
           guard let protocolCount = next(), let kind = next() else { return false }
           composition(count: Int(protocolCount), kind: Int(kind))
-        case 7:
+        case .metatype:
           metatype()
-        case 6:
+        case .tuple:
           guard let elementCount = next() else { return false }
           for _ in 0..<Int(elementCount) {
-            // A label or a variadic marker isn't written here
-            guard let pointer = next(), let _ = next(), let variadic = next(), pointer == 0, variadic == 0 else { return false }
+            // A label was written when its element was, and a variadic marker isn't written
+            guard let _ = next(), let _ = next(), let variadic = next(), variadic == 0 else { return false }
           }
           tuple(count: Int(elementCount))
-        default:
-          declined = Int(code)
-          return false
       }
     }
     return !failed && frameCount == 1
   }
 }
 
-/// Makes the mangled name of the type that the operations say, as `_swift_generatedWriteMangledName` does, but
-/// from the operations as they are read and not from a tree of them.  It returns -1 if the operations say something
-/// that it doesn't write, which is left to that.
+/// Makes the mangled name of the type that the operations say, as they are read.  It returns how long the name is, which
+/// can be more than the room, and -1 if the operations say something that it doesn't write or it has no room for, which
+/// is left to the remangler.
 @available(SwiftStdlib 6.4, *)
 @_silgen_name("_swift_generatedStreamMangledName")
 @usableFromInline
