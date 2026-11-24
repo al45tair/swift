@@ -351,13 +351,15 @@ private func demangleTypeWithMoreRoom<Builder: _Demangler.TypeBuilder, Memory: _
   memory: Memory,
   builder: inout Builder
 ) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
+  // The most that a number in an entry can say, which is what the lists and the nodes have room for
   let entryCount = 4096
-  let nodeCount = 32000
+  let itemCount = _Demangler.Room.numberLimit
+  let nodeCount = _Demangler.Room.numberLimit
   let kidCount = 65536
   let stackCount = nodeCount
-  let entries = UnsafeMutableBufferPointer<_Demangler.Entry>.allocate(capacity: stackCount * 2 + entryCount * 2)
+  let entries = UnsafeMutableBufferPointer<_Demangler.Entry>.allocate(capacity: stackCount * 2 + entryCount + itemCount)
   let values = UnsafeMutableBufferPointer<Builder.Value>.allocate(capacity: nodeCount + stackCount)
-  let raw = UnsafeMutableBufferPointer<UInt64>.allocate(capacity: 65536)
+  let raw = UnsafeMutableBufferPointer<UInt64>.allocate(capacity: 1 << 20)
   let nodes = UnsafeMutableBufferPointer<_Demangler.Node>.allocate(capacity: nodeCount)
   let kids = UnsafeMutableBufferPointer<Int32>.allocate(capacity: kidCount)
   let chunks = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 49152)
@@ -385,8 +387,8 @@ private func demangleTypeWithMoreRoom<Builder: _Demangler.TypeBuilder, Memory: _
       rawScratch: raw,
       stack: UnsafeMutableBufferPointer(start: entryBase, count: stackCount).mutableSpan,
       table: UnsafeMutableBufferPointer(start: entryBase + stackCount, count: entryCount).mutableSpan,
-      items: UnsafeMutableBufferPointer(start: entryBase + stackCount + entryCount, count: entryCount).mutableSpan,
-      scratch: UnsafeMutableBufferPointer(start: entryBase + stackCount + 2 * entryCount, count: stackCount).mutableSpan,
+      items: UnsafeMutableBufferPointer(start: entryBase + stackCount + entryCount, count: itemCount).mutableSpan,
+      scratch: UnsafeMutableBufferPointer(start: entryBase + stackCount + entryCount + itemCount, count: stackCount).mutableSpan,
       nodes: nodes.mutableSpan,
       kids: kids.mutableSpan,
       chunks: chunks.mutableSpan,

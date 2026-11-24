@@ -234,10 +234,13 @@ static void reportGeneratedMangledNames() {
                           generatedMangledNames.load(), generatedMangledNamesLeft.load());
   unsigned long long streamed, other, declined[32];
   _swift_generatedStreamCounts(streamed, other, declined);
-  logGeneratedMangledName("written as the operations came: %llu, with a tree of them: %llu\n", streamed, other);
+  logGeneratedMangledName("written as the operations came: %llu, declined by it: %llu\n", streamed, other);
+  long second, third;
+  _swift_generatedStreamTiers(second, third);
+  logGeneratedMangledName("needed the second writer: %ld, the third: %ld\n", second, third);
   for (int i = 0; i < 32; ++i)
     if (declined[i])
-      logGeneratedMangledName("operation %d left to the tree: %llu\n", i, declined[i]);
+      logGeneratedMangledName("operation %d declined: %llu\n", i, declined[i]);
   if (auto built = nodeBuilds.load())
     logGeneratedMangledName("building the demangling tree of %llu types took %llu ns each\n", built,
                             nodeBuildNanoseconds.load() / built);

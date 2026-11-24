@@ -308,6 +308,9 @@ public:
   void _swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other,
                                     unsigned long long declined[32]);
 
+  /// How many names needed the second writer, and the third
+  void _swift_generatedStreamTiers(long &second, long &third);
+
   bool _swift_generatedMangledNameOfMetadata(const Metadata *type,
                                              std::string &name,
                                              const char **why = nullptr);

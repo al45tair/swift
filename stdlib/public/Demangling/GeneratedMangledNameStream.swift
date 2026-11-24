@@ -88,28 +88,22 @@ private enum Operation: UInt {
   case requirementEnd = 27
   /// The label of the element of a tuple that was written just before: a name
   case tupleLabel = 28
+  /// Where the elements of a tuple begin, and where each ends, which is after its label: a tuple of many elements has no more
+  /// than the one value on the stack while it is written
+  case tupleBegin = 29
+  case tupleElement = 30
 }
 
 /// The text that the grammar says, which is generated.
 @available(SwiftStdlib 6.4, *)
 private typealias StreamText = _Demangler.StreamText
 
-/// How much room the writer has, in bytes, for the output, and what each part of the rest has.
-private let outputCapacity = 768
-private let frameCapacity = 64
-private let consWordCapacity = 512
-private let consCapacity = 96
-private let substitutionCapacity = 64
-private let nameCapacity = 40
-private let wordCapacity = 26
-private let replacementCapacity = 32
-
 /// What the writer is in at a point of the output, so that it can go back to it.  The numbers are small, as
 /// everything has a small room, so that this is no bigger than it has to be: it is copied a lot.
 @available(SwiftStdlib 6.4, *)
 private struct State: BitwiseCopyable {
   var out: Int16 = 0
-  var substitutions: Int8 = 0
+  var substitutions: Int16 = 0
   var words: Int8 = 0
   /// Where the last run of substitutions is and how long it is, how many it has, and whether it is of standard types
   var mergePosition: Int16 = 0
@@ -138,6 +132,58 @@ private struct Frame: BitwiseCopyable {
 private struct Substitution: BitwiseCopyable {
   var isIdentifier: Int32 = 0
   var id: Int32 = 0
+}
+
+/// Room for some values of one kind, which is part of a block of memory that a writer is given: a pointer and how many
+/// values it has room for.  An index is checked.
+@available(SwiftStdlib 6.4, *)
+private struct Buf<Element: BitwiseCopyable>: BitwiseCopyable {
+  var base: UnsafeMutablePointer<Element>
+  var count: Int
+
+  subscript(index: Int) -> Element {
+    unsafeAddress {
+      precondition(index >= 0 && index < count, "index out of range")
+      return unsafe UnsafePointer(base + index)
+    }
+    nonmutating unsafeMutableAddress {
+      precondition(index >= 0 && index < count, "index out of range")
+      return unsafe base + index
+    }
+  }
+}
+
+/// How much room a writer has for each part of what it keeps, in values: the bytes of the output, the values on the
+/// stack, the words that say what the values are made of and how many values that is, the words of the lists of elements,
+/// the substitutions, the names that identifiers have and their bytes.
+@available(SwiftStdlib 6.4, *)
+private struct Room {
+  var out: Int
+  var frames: Int
+  var consWords: Int
+  var cons: Int
+  var list: Int
+  var substitutions: Int
+  var names: Int
+  var nameBytes: Int
+
+  /// What most names need
+  static let small = Room(
+    out: 384, frames: 24, consWords: 192, cons: 48, list: 32, substitutions: 32, names: 20, nameBytes: 320)
+  /// What a name that is bigger needs
+  static let medium = Room(
+    out: 1536, frames: 96, consWords: 1024, cons: 192, list: 512, substitutions: 160, names: 80, nameBytes: 1280)
+  /// What the biggest names need: tuples of thousands of elements
+  static let large = Room(
+    out: 12288, frames: 512, consWords: 8192, cons: 1024, list: 4096, substitutions: 1024, names: 320, nameBytes: 8192)
+
+  /// How many bytes of memory the room is, with each part on a boundary of eight bytes
+  var bytes: Int {
+    func part(_ count: Int, _ size: Int) -> Int { return (count * size + 7) & ~7 }
+    return part(out, 1) + part(frames, MemoryLayout<Frame>.stride) + part(consWords, 4) + 2 * part(cons, 4)
+      + part(list, 4) + part(substitutions, MemoryLayout<Substitution>.stride) + 2 * part(names, 4) + part(names, 1)
+      + part(nameBytes, 1)
+  }
 }
 
 /// The standard library's types that have a letter of their own, found by their names.  Their names and their
@@ -174,7 +220,7 @@ private struct StandardTypes {
   }
 
   /// The index of the type that has a name, which is `length` bytes of `bytes` from `start`, if one does
-  func find(_ bytes: Span<UInt8>, start: Int, length: Int) -> Int? {
+  func find(_ bytes: Buf<UInt8>, start: Int, length: Int) -> Int? {
     guard length > 0 else { return nil }
     let h = StandardTypes.hash(
       length: length, first: bytes[start], middle: bytes[start + length / 2], last: bytes[start + length - 1])
@@ -196,28 +242,32 @@ private struct StandardTypes {
 @available(SwiftStdlib 6.4, *)
 private let standardTypes = StandardTypes()
 
-/// What writes the name: the output and the state of all that a name is made of, which it keeps in itself, on the
-/// stack, and not on the heap.
+/// What writes the name: the output and the state of all that a name is made of, which it keeps in the memory that it is
+/// given, which is on the stack, and not on the heap.  A name that needs more than a writer has room for is written by one
+/// that has more.
 @available(SwiftStdlib 6.4, *)
 private struct StreamWriter: ~Copyable {
-  var out = InlineArray<384, UInt8>(uninitialized: ())
+  var out: Buf<UInt8>
   var outCount = 0
-  var frames = InlineArray<24, Frame>(uninitialized: ())
+  var frames: Buf<Frame>
   var frameCount = 0
-  var consWords = InlineArray<160, Int32>(uninitialized: ())
+  var consWords: Buf<Int32>
   var consWordCount = 0
-  var consStarts = InlineArray<40, Int32>(uninitialized: ())
-  var consLengths = InlineArray<40, Int32>(uninitialized: ())
+  var consStarts: Buf<Int32>
+  var consLengths: Buf<Int32>
   var consCount = 0
-  var substitutions = InlineArray<32, Substitution>(uninitialized: ())
+  /// The values that the elements of the tuples that are being written are, which the tuple is made of
+  var listWords: Buf<Int32>
+  var listWordCount = 0
+  var substitutions: Buf<Substitution>
   var substitutionCount = 0
   /// The names that were met: where the bytes of each are in `nameBytes`, and how long
-  var nameOffsets = InlineArray<20, Int32>(uninitialized: ())
-  var nameLengths = InlineArray<20, Int32>(uninitialized: ())
+  var nameOffsets: Buf<Int32>
+  var nameLengths: Buf<Int32>
   /// What each name is, if it is one that the writer knows: 1 `Swift`, 2 `__C_Synthesized`, 3 `__C`, 4 `Optional`, and 5 for
   /// one that has bytes that aren't ASCII
-  var nameKinds = InlineArray<20, Int8>(uninitialized: ())
-  var nameBytes = InlineArray<320, UInt8>(uninitialized: ())
+  var nameKinds: Buf<Int8>
+  var nameBytes: Buf<UInt8>
   var nameByteCount = 0
   var nameCount = 0
   /// The words that identifiers have, and where
@@ -228,7 +278,11 @@ private struct StreamWriter: ~Copyable {
   var mergeSize = 0
   var mergeCount = 0
   var mergeStandard = false
+  /// How much room it has
+  var cap: Room
   var failed = false
+  /// Whether it stopped because it had no room, which is for a writer that has more
+  var overflow = false
   /// The operation that it doesn't write, if it stopped at one, which is for the log, and -1 if not
   var declined = -1
   /// The operations that are read, and which one is next
@@ -236,16 +290,41 @@ private struct StreamWriter: ~Copyable {
   var operationCount: Int
   var position = 0
 
-  init(operations: UnsafePointer<UInt>, count: Int) {
+  /// A writer that has the room that `room` says, in `memory`, which has to have as many bytes as `room.bytes` says.
+  init(operations: UnsafePointer<UInt>, count: Int, room: Room, memory: UnsafeMutableRawPointer) {
     unsafe self.operations = operations
     self.operationCount = count
+    var next = unsafe memory
+    func take<T: BitwiseCopyable>(_ count: Int, _ type: T.Type) -> Buf<T> {
+      let buffer = unsafe Buf<T>(base: next.bindMemory(to: T.self, capacity: count), count: count)
+      next = unsafe next + ((count * MemoryLayout<T>.stride + 7) & ~7)
+      return buffer
+    }
+    out = take(room.out, UInt8.self)
+    frames = take(room.frames, Frame.self)
+    consWords = take(room.consWords, Int32.self)
+    consStarts = take(room.cons, Int32.self)
+    consLengths = take(room.cons, Int32.self)
+    listWords = take(room.list, Int32.self)
+    substitutions = take(room.substitutions, Substitution.self)
+    nameOffsets = take(room.names, Int32.self)
+    nameLengths = take(room.names, Int32.self)
+    nameKinds = take(room.names, Int8.self)
+    nameBytes = take(room.nameBytes, UInt8.self)
+    cap = room
+  }
+
+  /// Stops because there is no room for something.
+  mutating func full() {
+    failed = true
+    overflow = true
   }
 
   // MARK: Output
 
   /// Adds a byte to the output, or fails if there is no room.
   mutating func append(_ byte: UInt8) {
-    guard outCount < 384 else { failed = true; return }
+    guard outCount < cap.out else { full(); return }
     out[outCount] = byte
     outCount += 1
   }
@@ -268,7 +347,7 @@ private struct StreamWriter: ~Copyable {
 
   /// Makes room for one byte at a place in the output, which is where `y` or `_` goes: what is after moves up.
   mutating func openGap(at place: Int) {
-    guard outCount < 384, place <= outCount else { failed = true; return }
+    guard outCount < cap.out, place <= outCount else { full(); return }
     var index = outCount
     while index > place {
       out[index] = out[index - 1]
@@ -283,7 +362,7 @@ private struct StreamWriter: ~Copyable {
   func state() -> State {
     var state = State()
     state.out = Int16(truncatingIfNeeded: outCount)
-    state.substitutions = Int8(truncatingIfNeeded: substitutionCount)
+    state.substitutions = Int16(truncatingIfNeeded: substitutionCount)
     state.words = Int8(truncatingIfNeeded: wordCount)
     state.mergePosition = Int16(truncatingIfNeeded: mergePosition)
     state.mergeSize = Int8(truncatingIfNeeded: mergeSize)
@@ -324,7 +403,7 @@ private struct StreamWriter: ~Copyable {
         return Int32(index)
       }
     }
-    guard consCount < 40, consWordCount + count <= 160 else { failed = true; return 0 }
+    guard consCount < cap.cons, consWordCount + count <= cap.consWords else { full(); return 0 }
     consStarts[consCount] = Int32(consWordCount)
     consLengths[consCount] = Int32(count)
     consWords[consWordCount] = a
@@ -338,8 +417,6 @@ private struct StreamWriter: ~Copyable {
 
   /// The number of the value that is made of a list of values, which are the last on the stack, by an operation.
   mutating func consOfFrames(_ operation: Int32, _ first: Int, _ count: Int) -> Int32 {
-    // A list of up to nine values
-    guard count <= 9 else { failed = true; return 0 }
     let wordsNeeded = count + 1
     for index in 0..<consCount where Int(consLengths[index]) == wordsNeeded {
       let start = Int(consStarts[index])
@@ -348,11 +425,57 @@ private struct StreamWriter: ~Copyable {
       for k in 0..<count where consWords[start + 1 + k] != Int32(frames[first + k].id) { same = false; break }
       if same { return Int32(index) }
     }
-    guard consCount < 40, consWordCount + wordsNeeded <= 160 else { failed = true; return 0 }
+    guard consCount < cap.cons, consWordCount + wordsNeeded <= cap.consWords else { full(); return 0 }
     consStarts[consCount] = Int32(consWordCount)
     consLengths[consCount] = Int32(wordsNeeded)
     consWords[consWordCount] = operation
     for k in 0..<count { consWords[consWordCount + 1 + k] = Int32(frames[first + k].id) }
+    consWordCount += wordsNeeded
+    consCount += 1
+    return Int32(consCount - 1)
+  }
+
+  /// The same for a value that has numbers besides, which are the counts of a generic type that is in other types.
+  mutating func consOfFrames(_ operation: Int32, _ first: Int, _ count: Int, counts: [Int]) -> Int32 {
+    // The operation, how many counts there are, the counts, and then the values
+    let wordsNeeded = 2 + counts.count + count
+    for index in 0..<consCount where Int(consLengths[index]) == wordsNeeded {
+      let start = Int(consStarts[index])
+      if consWords[start] != operation || Int(consWords[start + 1]) != counts.count { continue }
+      var same = true
+      for k in 0..<counts.count where Int(consWords[start + 2 + k]) != counts[k] { same = false; break }
+      if !same { continue }
+      for k in 0..<count where consWords[start + 2 + counts.count + k] != Int32(frames[first + k].id) { same = false; break }
+      if same { return Int32(index) }
+    }
+    guard consCount < cap.cons, consWordCount + wordsNeeded <= cap.consWords else { full(); return 0 }
+    consStarts[consCount] = Int32(consWordCount)
+    consLengths[consCount] = Int32(wordsNeeded)
+    consWords[consWordCount] = operation
+    consWords[consWordCount + 1] = Int32(counts.count)
+    for k in 0..<counts.count { consWords[consWordCount + 2 + k] = Int32(truncatingIfNeeded: counts[k]) }
+    for k in 0..<count { consWords[consWordCount + 2 + counts.count + k] = Int32(frames[first + k].id) }
+    consWordCount += wordsNeeded
+    consCount += 1
+    return Int32(consCount - 1)
+  }
+
+  /// The number of the value that is made of the values in the list from `start`, by an operation.
+  mutating func consOfList(_ operation: Int32, _ start: Int, _ count: Int) -> Int32 {
+    let wordsNeeded = 2 + count
+    for index in 0..<consCount where Int(consLengths[index]) == wordsNeeded {
+      let at = Int(consStarts[index])
+      if consWords[at] != operation || consWords[at + 1] != 0 { continue }
+      var same = true
+      for k in 0..<count where consWords[at + 2 + k] != listWords[start + k] { same = false; break }
+      if same { return Int32(index) }
+    }
+    guard consCount < cap.cons, consWordCount + wordsNeeded <= cap.consWords else { full(); return 0 }
+    consStarts[consCount] = Int32(consWordCount)
+    consLengths[consCount] = Int32(wordsNeeded)
+    consWords[consWordCount] = operation
+    consWords[consWordCount + 1] = 0
+    for k in 0..<count { consWords[consWordCount + 2 + k] = listWords[start + k] }
     consWordCount += wordsNeeded
     consCount += 1
     return Int32(consCount - 1)
@@ -367,7 +490,7 @@ private struct StreamWriter: ~Copyable {
       for k in 0..<length where unsafe nameBytes[start + k] != pointer[k] { same = false; break }
       if same { return Int32(index) }
     }
-    guard nameCount < 20, nameByteCount + length <= 320 else { failed = true; return 0 }
+    guard nameCount < cap.names, nameByteCount + length <= cap.nameBytes else { full(); return 0 }
     var hasNonASCII = false
     for k in 0..<length {
       let byte = unsafe pointer[k]
@@ -463,7 +586,7 @@ private struct StreamWriter: ~Copyable {
       writeSubstitution(index)
       return
     }
-    guard substitutionCount < 32 else { failed = true; return }
+    guard substitutionCount < cap.substitutions else { full(); return }
     substitutions[substitutionCount] = Substitution(isIdentifier: 0, id: id)
     substitutionCount += 1
   }
@@ -666,7 +789,7 @@ private struct StreamWriter: ~Copyable {
       return
     }
     writeIdentifier(name)
-    guard substitutionCount < 32 else { failed = true; return }
+    guard substitutionCount < cap.substitutions else { full(); return }
     substitutions[substitutionCount] = Substitution(isIdentifier: 1, id: name)
     substitutionCount += 1
   }
@@ -675,7 +798,7 @@ private struct StreamWriter: ~Copyable {
 
   /// Puts a value on the stack.
   mutating func push(_ frame: Frame) {
-    guard frameCount < 24 else { failed = true; return }
+    guard frameCount < cap.frames else { full(); return }
     frames[frameCount] = frame
     frameCount += 1
   }
@@ -711,7 +834,7 @@ private struct StreamWriter: ~Copyable {
     if parent.flags & 1 != 0 && kind != 4 && related < 0 {
       let start = Int(nameOffsets[Int(name)])
       let length = Int(nameLengths[Int(name)])
-      let found = standardTypes.find(nameBytes.span, start: start, length: length)
+      let found = standardTypes.find(nameBytes, start: start, length: length)
       if let found {
         restore(before)
         if nameKinds[Int(name)] == 4 {
@@ -752,7 +875,7 @@ private struct StreamWriter: ~Copyable {
   /// A generic type: the base, and then the arguments, which are the last values.  The base and the arguments are
   /// next to each other, and `y` goes between the base and the arguments, and `G` after them.
   mutating func bound(count: Int) {
-    guard count >= 1, count <= 8, frameCount >= count + 1 else { failed = true; return }
+    guard count >= 1, frameCount >= count + 1 else { failed = true; return }
     let base = frames[frameCount - count - 1]
     let first = frames[frameCount - count]
     let before = base.before
@@ -783,17 +906,35 @@ private struct StreamWriter: ~Copyable {
     push(Frame(before: instance.before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
 
-  /// A tuple of values that have no labels: the elements, which are the last values, with `_` after the first and
-  /// `t` at the end, or `yt` for none.
+  /// The beginning of a tuple: a value on the stack that the elements are added to, as each is written.
+  mutating func tupleBegin() {
+    push(Frame(before: state(), id: Int16(truncatingIfNeeded: listWordCount), flags: 8))
+  }
+
+  /// The end of an element of a tuple, which is the last value: it is added to the tuple that is before it.
+  mutating func tupleElement() {
+    guard frameCount >= 2, frames[frameCount - 2].flags == 8, listWordCount < cap.list else {
+      if frameCount >= 2 && frames[frameCount - 2].flags == 8 { full() } else { failed = true }
+      return
+    }
+    listWords[listWordCount] = Int32(frames[frameCount - 1].id)
+    listWordCount += 1
+    frameCount -= 1
+  }
+
+  /// A tuple, which has had its elements added: they have `_` after the first and `t` at the end, or `yt` for none.
   mutating func tuple(count: Int) {
-    guard frameCount >= count, count <= 8 else { failed = true; return }
-    var before = state()
-    if count > 0 { before = frames[frameCount - count].before }
-    let id = count > 0 ? consOfFrames(6, frameCount - count, count) : cons(6, count: 1)
+    guard frameCount >= 1, frames[frameCount - 1].flags == 8 else { failed = true; return }
+    let begun = frames[frameCount - 1]
+    let start = Int(begun.id)
+    guard listWordCount - start == count else { failed = true; return }
+    let before = begun.before
+    let id = count > 0 ? consOfList(6, start, count) : cons(6, count: 1)
     // The `_` after the first element was written when the next began
     if count == 0 { append(StreamText.emptyListLetters) }
     append(StreamText.tupleLetters)
-    frameCount -= count
+    listWordCount = start
+    frameCount -= 1
     if StreamText.substitutesTuple { substitute(id: id, before: before) }
     push(Frame(before: before, id: Int16(truncatingIfNeeded: id), flags: 0))
   }
@@ -809,7 +950,7 @@ private struct StreamWriter: ~Copyable {
     if parent.flags & 1 != 0 && related < 0 {
       let start = Int(nameOffsets[Int(name)])
       let length = Int(nameLengths[Int(name)])
-      if let found = standardTypes.find(nameBytes.span, start: start, length: length) {
+      if let found = standardTypes.find(nameBytes, start: start, length: length) {
         restore(before)
         let from = Int(standardTypes.letterStarts[found])
         let to = Int(standardTypes.letterStarts[found + 1])
@@ -932,7 +1073,7 @@ private struct StreamWriter: ~Copyable {
   /// if it was written before, as the text of the requirement isn't the text of the type.
   mutating func registerSubstitution(id: Int32) {
     if findSubstitution(isIdentifier: 0, id: id, limit: substitutionCount) != nil { failed = true; return }
-    guard substitutionCount < 32 else { failed = true; return }
+    guard substitutionCount < cap.substitutions else { full(); return }
     substitutions[substitutionCount] = Substitution(isIdentifier: 0, id: id)
     substitutionCount += 1
   }
@@ -968,7 +1109,7 @@ private struct StreamWriter: ~Copyable {
 
   /// A constrained existential: the composition of protocols and then the requirements, which are the last values.
   mutating func constrainedExistential(count: Int) {
-    guard count >= 1, count <= 4, frameCount >= count + 1 else { failed = true; return }
+    guard count >= 1, frameCount >= count + 1 else { failed = true; return }
     let layout = frames[frameCount - count - 1]
     let id = consOfFrames(19, frameCount - count - 1, count + 1)
     append(StreamText.constrainedExistentialLetters)
@@ -981,7 +1122,7 @@ private struct StreamWriter: ~Copyable {
   /// first if there are no protocols.
   mutating func composition(count: Int, kind: Int) {
     let values = count + (kind == 2 ? 1 : 0)
-    guard frameCount >= values, values <= 8, kind <= 2 else { failed = true; return }
+    guard frameCount >= values, kind <= 2 else { failed = true; return }
     var before = state()
     if values > 0 { before = frames[frameCount - values].before }
     let id = values > 0 ? consOfFrames(Int32(9 + 100 * kind), frameCount - values, values) : cons(Int32(9 + 100 * kind), count: 1)
@@ -1085,7 +1226,7 @@ private struct StreamWriter: ~Copyable {
       default: failed = true; return
     }
     let total = 1 + parameterCount + (((flags >> 6) & 3) == 2 ? 1 : 0) + (((flags >> 11) & 3) == 3 ? 1 : 0)
-    guard frameCount >= total, total <= 9 else { failed = true; return }
+    guard frameCount >= total else { failed = true; return }
     let before = frames[frameCount - total].before
     let id = consOfFrames(Int32(11 | (flags << 8)), frameCount - total, total)
     frameCount -= total
@@ -1100,16 +1241,11 @@ private struct StreamWriter: ~Copyable {
   mutating func nested(counts: [Int]) {
     var total = 0
     for count in counts { total += count }
-    guard total >= 0, total <= 8, counts.count <= 5, frameCount >= total + 1 else { failed = true; return }
-    var packed = 0
-    for (index, count) in counts.enumerated() {
-      guard count <= 15 else { failed = true; return }
-      packed |= count << (4 * index)
-    }
+    guard total >= 0, frameCount >= total + 1 else { failed = true; return }
     let base = frames[frameCount - total - 1]
     let before = base.before
     guard base.flags & 2 == 0 else { failed = true; return }
-    let id = consOfFrames(Int32(5 | (counts.count << 4) | (packed << 8)), frameCount - total - 1, total + 1)
+    let id = consOfFrames(5, frameCount - total - 1, total + 1, counts: counts)
     frameCount -= total + 1
     append(StreamText.boundEndLetters)
     substitute(id: id, before: before)
@@ -1129,7 +1265,7 @@ private struct StreamWriter: ~Copyable {
 
   /// A pack: its elements, which are the last values, with `_` after the first, or `y` for none, and `QP`.
   mutating func pack(count: Int) {
-    guard frameCount >= count, count <= 8 else { failed = true; return }
+    guard frameCount >= count else { failed = true; return }
     var before = state()
     if count > 0 { before = frames[frameCount - count].before }
     let id = count > 0 ? consOfFrames(12, frameCount - count, count) : cons(12, count: 1)
@@ -1217,6 +1353,10 @@ private struct StreamWriter: ~Copyable {
         case .tupleLabel:
           guard let name = readName() else { return false }
           tupleLabel(name)
+        case .tupleBegin:
+          tupleBegin()
+        case .tupleElement:
+          tupleElement()
         case .genericParameter:
           guard let depth = next(), let index = next() else { return false }
           genericParameter(depth: Int(bitPattern: depth), index: Int(bitPattern: index))
@@ -1230,7 +1370,7 @@ private struct StreamWriter: ~Copyable {
           guard let count = next() else { return false }
           constrainedExistential(count: Int(count))
         case .nested:
-          guard let levelCount = next(), levelCount <= 5 else { return false }
+          guard let levelCount = next() else { return false }
           var counts: [Int] = []
           for _ in 0..<Int(levelCount) {
             guard let count = next() else { return false }
@@ -1286,6 +1426,67 @@ private struct StreamWriter: ~Copyable {
   }
 }
 
+/// Copies the name that a writer made to the output, and says how long it is, which can be more than the room.
+@available(SwiftStdlib 6.4, *)
+private func finish(_ writer: borrowing StreamWriter, _ output: UnsafeMutablePointer<CChar>?, _ capacity: Int) -> Int {
+  if let output = unsafe output {
+    let room = min(capacity, writer.outCount)
+    for index in 0..<room { unsafe output[index] = CChar(bitPattern: writer.out[index]) }
+  }
+  return writer.outCount
+}
+
+/// The result for a writer that didn't write the name: -1 if it stopped for another reason than the operation that it
+/// doesn't write, and -2 less that operation if it did.
+@available(SwiftStdlib 6.4, *)
+private func failure(_ writer: borrowing StreamWriter) -> Int {
+  return writer.declined >= 0 ? -2 - writer.declined : -1
+}
+
+/// How many names needed the second writer and the third, for the log of the runtime
+@available(SwiftStdlib 6.4, *)
+nonisolated(unsafe) private var tiersUsed = (second: 0, third: 0)
+
+@available(SwiftStdlib 6.4, *)
+@_silgen_name("_swift_generatedStreamTierCount")
+@usableFromInline
+internal func _swift_generatedStreamTierCount(_ tier: Int) -> Int {
+  return tier == 2 ? tiersUsed.second : tiersUsed.third
+}
+
+/// The same with the room for the names that need more than the first writer has, which is the second, and then a third
+/// that has still more.  Each is in a function of its own so that the stack that the first needs is no more than its room.
+@available(SwiftStdlib 6.4, *)
+@inline(never)
+private func streamWithMoreRoom(
+  _ operations: UnsafePointer<UInt>, _ count: Int, _ output: UnsafeMutablePointer<CChar>?, _ capacity: Int
+) -> Int {
+  tiersUsed.second += 1
+  precondition(Room.medium.bytes <= 2000 * 8)
+  var memory = InlineArray<2000, UInt64>(uninitialized: ())
+  return unsafe withUnsafeMutablePointer(to: &memory) { pointer in
+    var writer = unsafe StreamWriter(operations: operations, count: count, room: .medium, memory: UnsafeMutableRawPointer(pointer))
+    if writer.run() { return finish(writer, output, capacity) }
+    if writer.overflow { return unsafe streamWithMostRoom(operations, count, output, capacity) }
+    return failure(writer)
+  }
+}
+
+@available(SwiftStdlib 6.4, *)
+@inline(never)
+private func streamWithMostRoom(
+  _ operations: UnsafePointer<UInt>, _ count: Int, _ output: UnsafeMutablePointer<CChar>?, _ capacity: Int
+) -> Int {
+  tiersUsed.third += 1
+  precondition(Room.large.bytes <= 13300 * 8)
+  var memory = InlineArray<13300, UInt64>(uninitialized: ())
+  return unsafe withUnsafeMutablePointer(to: &memory) { pointer in
+    var writer = unsafe StreamWriter(operations: operations, count: count, room: .large, memory: UnsafeMutableRawPointer(pointer))
+    if writer.run() { return finish(writer, output, capacity) }
+    return failure(writer)
+  }
+}
+
 /// Makes the mangled name of the type that the operations say, as they are read.  It returns how long the name is, which
 /// can be more than the room, and -1 if the operations say something that it doesn't write or it has no room for, which
 /// is left to the remangler.
@@ -1299,12 +1500,12 @@ internal func _swift_generatedStreamMangledName(
   _ capacity: Int
 ) -> Int {
   guard let operations = unsafe operations, count > 0 else { return -1 }
-  var writer = unsafe StreamWriter(operations: operations, count: count)
-  // -1 if it stopped for another reason, and -2 less the operation that it doesn't write
-  guard writer.run() else { return writer.declined >= 0 ? -2 - writer.declined : -1 }
-  if let output = unsafe output {
-    let room = min(capacity, writer.outCount)
-    for index in 0..<room { unsafe output[index] = CChar(bitPattern: writer.out[index]) }
+  precondition(Room.small.bytes <= 450 * 8)
+  var memory = InlineArray<450, UInt64>(uninitialized: ())
+  return unsafe withUnsafeMutablePointer(to: &memory) { pointer in
+    var writer = unsafe StreamWriter(operations: operations, count: count, room: .small, memory: UnsafeMutableRawPointer(pointer))
+    if writer.run() { return finish(writer, output, capacity) }
+    if writer.overflow { return unsafe streamWithMoreRoom(operations, count, output, capacity) }
+    return failure(writer)
   }
-  return writer.outCount
 }

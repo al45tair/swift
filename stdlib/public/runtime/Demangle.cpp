@@ -1006,6 +1006,14 @@ static intptr_t writeGeneratedName(const uintptr_t *operations, size_t count, ch
   return -1;
 }
 
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedStreamTierCount(intptr_t tier);
+
+void swift::_swift_generatedStreamTiers(long &second, long &third) {
+  second = _swift_generatedStreamTierCount(2);
+  third = _swift_generatedStreamTierCount(3);
+}
+
 void swift::_swift_generatedStreamCounts(unsigned long long &streamed, unsigned long long &other,
                                          unsigned long long declined[32]) {
   streamed = generatedStreamed.load();
@@ -1033,7 +1041,9 @@ enum GeneratedOperation : uintptr_t {
   // is constrained, after the other type, and what ends the requirement, after the protocol of the name if it has one
   OpRequirementEnd,
   // The label of the element of a tuple that was just written, if it has one: a name
-  OpTupleLabel
+  OpTupleLabel,
+  // Where the elements of a tuple begin, and the end of each element, which is after its label
+  OpTupleBegin, OpTupleElement
 };
 
 // What a builtin type is, for `OpBuiltin`, in the same order as in the Swift file
@@ -1515,6 +1525,7 @@ struct GeneratedReplay {
       return specializedType(node);
     case Node::Kind::Tuple: {
       bool first = true;
+      ops.push_back(OpTupleBegin);
       for (auto element : *node) {
         if (element->getKind() != Node::Kind::TupleElement || element->getNumChildren() == 0)
           return void(ok = false);
@@ -1524,6 +1535,7 @@ struct GeneratedReplay {
           ops.push_back(OpTupleLabel);
           name(label->getText());
         }
+        ops.push_back(OpTupleElement);
         if (first)
           ops.push_back(OpTupleSeparator);
         first = false;
@@ -2024,6 +2036,7 @@ struct GeneratedWalker : GeneratedReplay {
         }
       };
       const char *labels = tuple->Labels;
+      ops.push_back(OpTupleBegin);
       for (unsigned i = 0, e = tuple->NumElements; i < e; ++i) {
         walk(tuple->getElement(i).Type);
         const char *start;
@@ -2034,6 +2047,7 @@ struct GeneratedWalker : GeneratedReplay {
           ops.push_back(reinterpret_cast<uintptr_t>(start));
           ops.push_back(length);
         }
+        ops.push_back(OpTupleElement);
         if (i == 0)
           ops.push_back(OpTupleSeparator);
       }

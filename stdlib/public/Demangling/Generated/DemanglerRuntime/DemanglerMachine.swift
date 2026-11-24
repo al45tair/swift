@@ -290,7 +290,6 @@ extension _Demangler {
     /// one stands for one
     mutating func push(_ entry: Entry, copies: Int) throws(DemangleError) {
       var remaining = max(1, copies)
-      guard remaining <= 2048 else { throw .stackFull(position: position) }
       while remaining > 0 {
         try push(entry)
         remaining -= 1
