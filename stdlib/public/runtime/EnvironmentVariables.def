@@ -114,11 +114,12 @@ VARIABLE(SWIFT_DEBUG_GENERATED_METADATA_LOOKUP_LOG, string, "",
          "more: why, as 0 for what the builder doesn't make and 1 for what the "
          "demangler can't read, and the bytes of the name in hex.")
 
-VARIABLE(SWIFT_DEBUG_GENERATED_MANGLED_NAME, uint8, 0,
+VARIABLE(SWIFT_DEBUG_GENERATED_MANGLED_NAME, uint8, 1,
          "How to make the mangled name of a type from its metadata if the "
          "runtime is built with the generated type demangler: 0 uses only the "
-         "C++ remangler, 1 tries the writer that is generated from the "
-         "grammar first, 2 also makes the name with the C++ one, and stops if "
+         "C++ remangler, 1 (the default) tries the writer that is generated "
+         "from the grammar first, and leaves what it doesn't write to the "
+         "C++ one, 2 also makes the name with the C++ one, and stops if "
          "they make different names, and 3 says so and goes on, and says at "
          "exit how many names the generated one made.")
 
