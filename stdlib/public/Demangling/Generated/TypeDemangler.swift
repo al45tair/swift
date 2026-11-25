@@ -342,6 +342,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return result
   }
 
+  mutating func unit_context_3(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    var result = o1
+    result.kind = .context
+    return result
+  }
+
   mutating func unit_decl_name_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     var result = _Demangler.Entry(kind: .declName, text: 0)
     result.variant = 0
@@ -2359,6 +2365,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case .context:
         depth -= 1
         return e
+      case .boundGenericType:
+        depth -= 1
+        e = try unit_context_3(e)
+        return e
       case .identifier:
         depth -= 1
         e = try unit_module_0(e)
@@ -2374,11 +2384,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         e = try unit_nominal_type_0(e)
         e = try unit_context_2(e)
         return e
+      case .nestedBoundGenericType:
+        depth -= 1
+        e = try unit_bound_generic_type_0(e)
+        e = try unit_context_3(e)
+        return e
       case .substitution:
         depth -= 1
-        e = try unit_identifier_0(e)
-        e = try unit_module_0(e)
-        e = try unit_context_0(e)
+        e = try unit_bound_generic_type_3(e)
+        e = try unit_context_3(e)
         return e
       case .symbolicDirect:
         depth -= 1
@@ -6848,7 +6862,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return true
   }
 
-  mutating func op_context_3() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_4() throws(_Demangler.DemangleError) -> Bool {
     guard matches("E") else { return false }
     let saved = save()
     guard let o2 = try pop_module() else { restore(saved); return false }
@@ -6863,7 +6877,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return true
   }
 
-  mutating func op_context_4() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_5() throws(_Demangler.DemangleError) -> Bool {
     guard matches("E") else { return false }
     let saved = save()
     guard let o3 = try pop_generic_signature() else { restore(saved); return false }
@@ -6880,7 +6894,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return true
   }
 
-  mutating func op_context_5() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_6() throws(_Demangler.DemangleError) -> Bool {
     guard matches("fMX") else { return false }
     let saved = save()
     guard let o2 = try pop_identifier() else { restore(saved); return false }
@@ -6899,7 +6913,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     return true
   }
 
-  mutating func op_context_6() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_7() throws(_Demangler.DemangleError) -> Bool {
     guard matches("XZ") else { return false }
     let saved = save()
     guard let o3 = try pop_type_list() else { restore(saved); return false }
@@ -7763,6 +7777,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     let made = try need(context.builder.protocolComposition(protocols: try gatherValues(o1), classBound: true))
     var result = _Demangler.Entry(kind: .existentialLayout, text: try addValue(made))
     releaseScratch()
+    result.flags |= 64
     result.flags |= o1.flags & 2
     try push(result)
     return true
@@ -8638,8 +8653,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     _ = o1
     guard consume("Xp") else { restore(saved); return false }
     let made = try need(context.builder.existentialMetatype(try valueOf(o1)))
-    let result = _Demangler.Entry(kind: .type_, text: try addValue(made))
+    var result = _Demangler.Entry(kind: .type_, text: try addValue(made))
     releaseScratch()
+    result.flags |= 64
     try push(result)
     return true
   }
@@ -9132,8 +9148,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 0x43:
       if try op_any_generic_type_3() { return }
     case 0x45:
-      if try op_context_3() { return }
       if try op_context_4() { return }
+      if try op_context_5() { return }
     case 0x46:
       if try op_entity_spec_29() { return }
       if try op_entity_spec_30() { return }
@@ -9340,7 +9356,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         if try op_any_generic_type_6() { return }
         if try op_special_function_type_0() { return }
       case 0x5a:
-        if try op_context_6() { return }
+        if try op_context_7() { return }
         if try op_special_function_type_0() { return }
       case 0x62:
         if try op_type_36() { return }
@@ -9444,7 +9460,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 0x46:
         if let e = try atom_entity_spec_20() { try push(e); return }
       case 0x4d:
-        if try op_context_5() { return }
+        if try op_context_6() { return }
       case 0x50:
         if let e = try atom_entity_spec_19() { try push(e); return }
       case 0x55:

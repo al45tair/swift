@@ -34,12 +34,17 @@ extension _Demangler {
     var closureSignature = true
     /// `?module-names`: write the module that something is in
     var moduleNames = true
+    /// `?qualify`: write the context that something is in, which is the type or the function that it is in, and its module
+    var qualify = true
+    /// `?private-discriminators`: write the discriminator of a name that is private
+    var privateDiscriminators = true
 
     /// Makes options from the given settings.
     init(
       simplified: Bool = false, retroactive: Bool = false, sugar: Bool = false,
       stdlibModule: Bool = true, objcModule: Bool = true, debuggerModule: Bool = true,
-      localNameContexts: Bool = true, closureSignature: Bool = true, moduleNames: Bool = true
+      localNameContexts: Bool = true, closureSignature: Bool = true, moduleNames: Bool = true,
+      qualify: Bool = true, privateDiscriminators: Bool = true
     ) {
       self.simplified = simplified
       self.retroactive = retroactive
@@ -50,6 +55,8 @@ extension _Demangler {
       self.localNameContexts = localNameContexts
       self.closureSignature = closureSignature
       self.moduleNames = moduleNames
+      self.qualify = qualify
+      self.privateDiscriminators = privateDiscriminators
     }
   }
 
@@ -67,6 +74,8 @@ extension _Demangler {
     let option_local_name_contexts: Bool
     let option_closure_signature: Bool
     let option_module_names: Bool
+    let option_qualify: Bool
+    let option_private_discriminators: Bool
     /// The module that is not written as what an entity is in: what `{% if 1 == ?hiding-module %}`
     /// compares with, and which is never equal to anything if it is empty
     let option_hiding_module: Span<UInt8>
@@ -149,6 +158,8 @@ extension _Demangler {
       self.option_local_name_contexts = options.localNameContexts
       self.option_closure_signature = options.closureSignature
       self.option_module_names = options.moduleNames
+      self.option_qualify = options.qualify
+      self.option_private_discriminators = options.privateDiscriminators
       self.option_hiding_module = hidingModule
       self.context = context
       self.nodes[0] = Node.empty

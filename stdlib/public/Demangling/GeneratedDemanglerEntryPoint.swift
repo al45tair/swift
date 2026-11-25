@@ -25,7 +25,9 @@ private let hideDebuggerModuleFlag: UInt32 = 1 << 4
 private let hideLocalNameContextsFlag: UInt32 = 1 << 5
 private let hideClosureSignatureFlag: UInt32 = 1 << 6
 private let showModuleNamesFlag: UInt32 = 1 << 7
-private let knownFlags: UInt32 = (1 << 8) - 1
+private let hideContextsFlag: UInt32 = 1 << 8
+private let hidePrivateDiscriminatorsFlag: UInt32 = 1 << 9
+private let knownFlags: UInt32 = (1 << 10) - 1
 
 /// What `_swift_generatedDemangleSymbol` returns if this demangler can't make
 /// text of the name: the C++ one can try
@@ -85,7 +87,9 @@ internal func _swift_generatedDemangleSymbol(
     displaysLocalNameContexts: flags & hideLocalNameContextsFlag == 0,
     showsClosureSignature: flags & hideClosureSignatureFlag == 0,
     hidingModule: hidingModule,
-    displaysModuleNames: flags & showModuleNamesFlag != 0 ? true : nil)
+    displaysModuleNames: flags & showModuleNamesFlag != 0 ? true : nil,
+    qualifiesEntities: flags & hideContextsFlag == 0,
+    showsPrivateDiscriminators: flags & hidePrivateDiscriminatorsFlag == 0)
   // With no output there is no room for any
   var buffer = unsafe UnsafeMutableBufferPointer<UInt8>(start: nil, count: 0)
   if let output = unsafe output {

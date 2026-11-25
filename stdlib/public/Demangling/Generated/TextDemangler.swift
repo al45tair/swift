@@ -347,6 +347,13 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return result
   }
 
+  mutating func unit_context_3(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
+    var result = o1
+    result.kind = .context
+    result.listCount = -1
+    return result
+  }
+
   mutating func unit_decl_name_0(_ o1: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.Entry {
     var result = o1
     result.kind = .declName
@@ -2840,16 +2847,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     guard let o1 = try pop_context() else { restore(saved); return nil }
     _ = o1
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if !o2.isEmpty {
-        try append(o2)
-      }
-      try append(" in ")
-      if !o1.isEmpty {
-        try append(o1)
-      }
-    } else {
-      if o2.flags & 262144 != 0 {
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
         if !o2.isEmpty {
           try append(o2)
         }
@@ -2858,13 +2857,27 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           try append(o1)
         }
       } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
+          if !o2.isEmpty {
+            try append(o2)
+          }
         }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      }
+    } else {
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .protocol_, text: try endText(textMark))
@@ -3511,6 +3524,10 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       case .context:
         depth -= 1
         return e
+      case .boundGenericType:
+        depth -= 1
+        e = try unit_context_3(e)
+        return e
       case .identifier:
         depth -= 1
         e = try unit_module_0(e)
@@ -3526,11 +3543,15 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         e = try unit_nominal_type_0(e)
         e = try unit_context_2(e)
         return e
+      case .nestedBoundGenericType:
+        depth -= 1
+        e = try unit_bound_generic_type_0(e)
+        e = try unit_context_3(e)
+        return e
       case .substitution:
         depth -= 1
-        e = try unit_identifier_0(e)
-        e = try unit_module_0(e)
-        e = try unit_context_0(e)
+        e = try unit_bound_generic_type_3(e)
+        e = try unit_context_3(e)
         return e
       case .protocolType:
         depth -= 1
@@ -8198,53 +8219,59 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("C") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if o2.flags & 512 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if o1.flags & 32768 != 0 {
-          if option_local_name_contexts {
-            if !o2.isEmpty {
-              try append(o2)
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
+        if o2.flags & 512 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if o1.flags & 32768 != 0 {
+            if option_local_name_contexts {
+              if !o2.isEmpty {
+                try append(o2)
+              }
+            } else {
+              if !o1.isEmpty {
+                try append(o1)
+              }
+              try append(".")
+              if !o2.isEmpty {
+                try append(o2)
+              }
             }
           } else {
-            if !o1.isEmpty {
-              try append(o1)
-            }
-            try append(".")
             if !o2.isEmpty {
               try append(o2)
             }
           }
+        }
+      } else {
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
         } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
           if !o2.isEmpty {
             try append(o2)
           }
         }
       }
     } else {
-      if o2.flags & 262144 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
-        }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .anyGenericType, text: try endText(textMark))
@@ -8255,37 +8282,39 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     result.flags |= o2.flags & 262144
     do {
       let prefixMark = beginText()
-      if o1.flags & 262144 != 0 {
-        if o2.flags & 512 != 0 {
-        } else {
-          if o1.flags & 32768 != 0 {
-            if option_local_name_contexts {
-              try append(" in ")
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.prefix != 0 {
-                try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-              }
-            }
+      if option_qualify {
+        if o1.flags & 262144 != 0 {
+          if o2.flags & 512 != 0 {
           } else {
-            try append(" in ")
-            if option_local_name_contexts {
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.flags & 524288 != 0 {
+            if o1.flags & 32768 != 0 {
+              if option_local_name_contexts {
+                try append(" in ")
                 if !o1.isEmpty {
                   try append(o1)
                 }
               } else {
-                if !(o1.prefix == 0 && o1.isEmpty) {
-                  if o1.prefix != 0 {
-                    try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-                  } else if !o1.isEmpty {
+                if o1.prefix != 0 {
+                  try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                }
+              }
+            } else {
+              try append(" in ")
+              if option_local_name_contexts {
+                if !o1.isEmpty {
+                  try append(o1)
+                }
+              } else {
+                if o1.flags & 524288 != 0 {
+                  if !o1.isEmpty {
                     try append(o1)
+                  }
+                } else {
+                  if !(o1.prefix == 0 && o1.isEmpty) {
+                    if o1.prefix != 0 {
+                      try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                    } else if !o1.isEmpty {
+                      try append(o1)
+                    }
                   }
                 }
               }
@@ -8309,53 +8338,59 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("O") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if o2.flags & 512 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if o1.flags & 32768 != 0 {
-          if option_local_name_contexts {
-            if !o2.isEmpty {
-              try append(o2)
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
+        if o2.flags & 512 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if o1.flags & 32768 != 0 {
+            if option_local_name_contexts {
+              if !o2.isEmpty {
+                try append(o2)
+              }
+            } else {
+              if !o1.isEmpty {
+                try append(o1)
+              }
+              try append(".")
+              if !o2.isEmpty {
+                try append(o2)
+              }
             }
           } else {
-            if !o1.isEmpty {
-              try append(o1)
-            }
-            try append(".")
             if !o2.isEmpty {
               try append(o2)
             }
           }
+        }
+      } else {
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
         } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
           if !o2.isEmpty {
             try append(o2)
           }
         }
       }
     } else {
-      if o2.flags & 262144 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
-        }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .anyGenericType, text: try endText(textMark))
@@ -8365,37 +8400,39 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     result.flags |= o2.flags & 262144
     do {
       let prefixMark = beginText()
-      if o1.flags & 262144 != 0 {
-        if o2.flags & 512 != 0 {
-        } else {
-          if o1.flags & 32768 != 0 {
-            if option_local_name_contexts {
-              try append(" in ")
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.prefix != 0 {
-                try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-              }
-            }
+      if option_qualify {
+        if o1.flags & 262144 != 0 {
+          if o2.flags & 512 != 0 {
           } else {
-            try append(" in ")
-            if option_local_name_contexts {
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.flags & 524288 != 0 {
+            if o1.flags & 32768 != 0 {
+              if option_local_name_contexts {
+                try append(" in ")
                 if !o1.isEmpty {
                   try append(o1)
                 }
               } else {
-                if !(o1.prefix == 0 && o1.isEmpty) {
-                  if o1.prefix != 0 {
-                    try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-                  } else if !o1.isEmpty {
+                if o1.prefix != 0 {
+                  try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                }
+              }
+            } else {
+              try append(" in ")
+              if option_local_name_contexts {
+                if !o1.isEmpty {
+                  try append(o1)
+                }
+              } else {
+                if o1.flags & 524288 != 0 {
+                  if !o1.isEmpty {
                     try append(o1)
+                  }
+                } else {
+                  if !(o1.prefix == 0 && o1.isEmpty) {
+                    if o1.prefix != 0 {
+                      try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                    } else if !o1.isEmpty {
+                      try append(o1)
+                    }
                   }
                 }
               }
@@ -8419,53 +8456,59 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("V") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if o2.flags & 512 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if o1.flags & 32768 != 0 {
-          if option_local_name_contexts {
-            if !o2.isEmpty {
-              try append(o2)
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
+        if o2.flags & 512 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if o1.flags & 32768 != 0 {
+            if option_local_name_contexts {
+              if !o2.isEmpty {
+                try append(o2)
+              }
+            } else {
+              if !o1.isEmpty {
+                try append(o1)
+              }
+              try append(".")
+              if !o2.isEmpty {
+                try append(o2)
+              }
             }
           } else {
-            if !o1.isEmpty {
-              try append(o1)
-            }
-            try append(".")
             if !o2.isEmpty {
               try append(o2)
             }
           }
+        }
+      } else {
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
         } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
           if !o2.isEmpty {
             try append(o2)
           }
         }
       }
     } else {
-      if o2.flags & 262144 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
-        }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .anyGenericType, text: try endText(textMark))
@@ -8475,37 +8518,39 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     result.flags |= o2.flags & 262144
     do {
       let prefixMark = beginText()
-      if o1.flags & 262144 != 0 {
-        if o2.flags & 512 != 0 {
-        } else {
-          if o1.flags & 32768 != 0 {
-            if option_local_name_contexts {
-              try append(" in ")
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.prefix != 0 {
-                try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-              }
-            }
+      if option_qualify {
+        if o1.flags & 262144 != 0 {
+          if o2.flags & 512 != 0 {
           } else {
-            try append(" in ")
-            if option_local_name_contexts {
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.flags & 524288 != 0 {
+            if o1.flags & 32768 != 0 {
+              if option_local_name_contexts {
+                try append(" in ")
                 if !o1.isEmpty {
                   try append(o1)
                 }
               } else {
-                if !(o1.prefix == 0 && o1.isEmpty) {
-                  if o1.prefix != 0 {
-                    try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-                  } else if !o1.isEmpty {
+                if o1.prefix != 0 {
+                  try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                }
+              }
+            } else {
+              try append(" in ")
+              if option_local_name_contexts {
+                if !o1.isEmpty {
+                  try append(o1)
+                }
+              } else {
+                if o1.flags & 524288 != 0 {
+                  if !o1.isEmpty {
                     try append(o1)
+                  }
+                } else {
+                  if !(o1.prefix == 0 && o1.isEmpty) {
+                    if o1.prefix != 0 {
+                      try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                    } else if !o1.isEmpty {
+                      try append(o1)
+                    }
                   }
                 }
               }
@@ -8529,53 +8574,59 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("XY") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if o2.flags & 512 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if o1.flags & 32768 != 0 {
-          if option_local_name_contexts {
-            if !o2.isEmpty {
-              try append(o2)
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
+        if o2.flags & 512 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if o1.flags & 32768 != 0 {
+            if option_local_name_contexts {
+              if !o2.isEmpty {
+                try append(o2)
+              }
+            } else {
+              if !o1.isEmpty {
+                try append(o1)
+              }
+              try append(".")
+              if !o2.isEmpty {
+                try append(o2)
+              }
             }
           } else {
-            if !o1.isEmpty {
-              try append(o1)
-            }
-            try append(".")
             if !o2.isEmpty {
               try append(o2)
             }
           }
+        }
+      } else {
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
         } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
           if !o2.isEmpty {
             try append(o2)
           }
         }
       }
     } else {
-      if o2.flags & 262144 != 0 {
-        if !o2.isEmpty {
-          try append(o2)
-        }
-        try append(" in ")
-        if !o1.isEmpty {
-          try append(o1)
-        }
-      } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
-        }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .anyGenericType, text: try endText(textMark))
@@ -8585,37 +8636,39 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     result.flags |= o2.flags & 262144
     do {
       let prefixMark = beginText()
-      if o1.flags & 262144 != 0 {
-        if o2.flags & 512 != 0 {
-        } else {
-          if o1.flags & 32768 != 0 {
-            if option_local_name_contexts {
-              try append(" in ")
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.prefix != 0 {
-                try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-              }
-            }
+      if option_qualify {
+        if o1.flags & 262144 != 0 {
+          if o2.flags & 512 != 0 {
           } else {
-            try append(" in ")
-            if option_local_name_contexts {
-              if !o1.isEmpty {
-                try append(o1)
-              }
-            } else {
-              if o1.flags & 524288 != 0 {
+            if o1.flags & 32768 != 0 {
+              if option_local_name_contexts {
+                try append(" in ")
                 if !o1.isEmpty {
                   try append(o1)
                 }
               } else {
-                if !(o1.prefix == 0 && o1.isEmpty) {
-                  if o1.prefix != 0 {
-                    try append(_Demangler.Entry(kind: .none, text: o1.prefix))
-                  } else if !o1.isEmpty {
+                if o1.prefix != 0 {
+                  try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                }
+              }
+            } else {
+              try append(" in ")
+              if option_local_name_contexts {
+                if !o1.isEmpty {
+                  try append(o1)
+                }
+              } else {
+                if o1.flags & 524288 != 0 {
+                  if !o1.isEmpty {
                     try append(o1)
+                  }
+                } else {
+                  if !(o1.prefix == 0 && o1.isEmpty) {
+                    if o1.prefix != 0 {
+                      try append(_Demangler.Entry(kind: .none, text: o1.prefix))
+                    } else if !o1.isEmpty {
+                      try append(o1)
+                    }
                   }
                 }
               }
@@ -8639,16 +8692,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("a") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if !o2.isEmpty {
-        try append(o2)
-      }
-      try append(" in ")
-      if !o1.isEmpty {
-        try append(o1)
-      }
-    } else {
-      if o2.flags & 262144 != 0 {
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
         if !o2.isEmpty {
           try append(o2)
         }
@@ -8657,13 +8702,27 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           try append(o1)
         }
       } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
+          if !o2.isEmpty {
+            try append(o2)
+          }
         }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      }
+    } else {
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .anyGenericType, text: try endText(textMark))
@@ -8860,7 +8919,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return true
   }
 
-  mutating func op_context_3() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_4() throws(_Demangler.DemangleError) -> Bool {
     guard matches("E") else { return false }
     let saved = save()
     guard let o2 = try pop_module() else { restore(saved); return false }
@@ -8874,11 +8933,13 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         try append(o1)
       }
     } else {
-      try append("(extension in ")
-      if !o2.isEmpty {
-        try append(o2)
+      if option_qualify {
+        try append("(extension in ")
+        if !o2.isEmpty {
+          try append(o2)
+        }
+        try append("):")
       }
-      try append("):")
       if !o1.isEmpty {
         try append(o1)
       }
@@ -8888,7 +8949,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return true
   }
 
-  mutating func op_context_4() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_5() throws(_Demangler.DemangleError) -> Bool {
     guard matches("E") else { return false }
     let saved = save()
     guard let o3 = try pop_generic_signature() else { restore(saved); return false }
@@ -8907,11 +8968,13 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         try append(o3)
       }
     } else {
-      try append("(extension in ")
-      if !o2.isEmpty {
-        try append(o2)
+      if option_qualify {
+        try append("(extension in ")
+        if !o2.isEmpty {
+          try append(o2)
+        }
+        try append("):")
       }
-      try append("):")
       if !o1.isEmpty {
         try append(o1)
       }
@@ -8924,7 +8987,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return true
   }
 
-  mutating func op_context_5() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_6() throws(_Demangler.DemangleError) -> Bool {
     guard matches("fMX") else { return false }
     let saved = save()
     guard let o2 = try pop_identifier() else { restore(saved); return false }
@@ -8958,7 +9021,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return true
   }
 
-  mutating func op_context_6() throws(_Demangler.DemangleError) -> Bool {
+  mutating func op_context_7() throws(_Demangler.DemangleError) -> Bool {
     guard matches("XZ") else { return false }
     let saved = save()
     guard let o3 = try pop_type_list() else { restore(saved); return false }
@@ -8971,14 +9034,16 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let textMark = beginText()
     if simplified {
     } else {
-      if !o1.isEmpty {
-        try append(o1)
+      if option_qualify {
+        if !o1.isEmpty {
+          try append(o1)
+        }
+        try append(".(unknown context at ")
+        if !o2.isEmpty {
+          try append(o2)
+        }
+        try append(")")
       }
-      try append(".(unknown context at ")
-      if !o2.isEmpty {
-        try append(o2)
-      }
-      try append(")")
     }
     let result = _Demangler.Entry(kind: .context, text: try endText(textMark))
     try push(result)
@@ -9025,15 +9090,21 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         try append(o1)
       }
     } else {
-      try append("(")
-      if !o1.isEmpty {
-        try append(o1)
+      if option_private_discriminators {
+        try append("(")
+        if !o1.isEmpty {
+          try append(o1)
+        }
+        try append(" in ")
+        if !o2.isEmpty {
+          try append(o2)
+        }
+        try append(")")
+      } else {
+        if !o1.isEmpty {
+          try append(o1)
+        }
       }
-      try append(" in ")
-      if !o2.isEmpty {
-        try append(o2)
-      }
-      try append(")")
     }
     let result = _Demangler.Entry(kind: .declName, text: try endText(textMark))
     try push(result)
@@ -11403,6 +11474,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     }
     try append("AnyObject")
     var result = _Demangler.Entry(kind: .existentialLayout, text: try endText(textMark))
+    result.flags |= 64
     result.flags |= o1.flags & 2
     try push(result)
     return true
@@ -15078,16 +15150,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     _ = o1
     guard consume("P") else { restore(saved); return false }
     let textMark = beginText()
-    if o1.flags & 262144 != 0 {
-      if !o2.isEmpty {
-        try append(o2)
-      }
-      try append(" in ")
-      if !o1.isEmpty {
-        try append(o1)
-      }
-    } else {
-      if o2.flags & 262144 != 0 {
+    if option_qualify {
+      if o1.flags & 262144 != 0 {
         if !o2.isEmpty {
           try append(o2)
         }
@@ -15096,13 +15160,27 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           try append(o1)
         }
       } else {
-        if !o1.isEmpty {
-          try append(o1)
-          try append(".")
+        if o2.flags & 262144 != 0 {
+          if !o2.isEmpty {
+            try append(o2)
+          }
+          try append(" in ")
+          if !o1.isEmpty {
+            try append(o1)
+          }
+        } else {
+          if !o1.isEmpty {
+            try append(o1)
+            try append(".")
+          }
+          if !o2.isEmpty {
+            try append(o2)
+          }
         }
-        if !o2.isEmpty {
-          try append(o2)
-        }
+      }
+    } else {
+      if !o2.isEmpty {
+        try append(o2)
       }
     }
     var result = _Demangler.Entry(kind: .protocolType, text: try endText(textMark))
@@ -16341,7 +16419,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       }
     }
     try append(".Type")
-    let result = _Demangler.Entry(kind: .type_, text: try endText(textMark))
+    var result = _Demangler.Entry(kind: .type_, text: try endText(textMark))
+    result.flags |= 64
     try push(result)
     return true
   }
@@ -16960,8 +17039,8 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     case 0x44:
       if try op_global_89() { return }
     case 0x45:
-      if try op_context_3() { return }
       if try op_context_4() { return }
+      if try op_context_5() { return }
     case 0x46:
       if try op_entity_spec_29() { return }
       if try op_entity_spec_30() { return }
@@ -17534,7 +17613,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         if try op_any_generic_type_4() { return }
         if try op_special_function_type_0() { return }
       case 0x5a:
-        if try op_context_6() { return }
+        if try op_context_7() { return }
         if try op_special_function_type_0() { return }
       case 0x62:
         if try op_type_36() { return }
@@ -17638,7 +17717,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       case 0x46:
         if let e = try atom_entity_spec_20() { try push(e); return }
       case 0x4d:
-        if try op_context_5() { return }
+        if try op_context_6() { return }
         if try op_macro_expansion_operator_0() { return }
         if try op_macro_expansion_operator_1() { return }
         if try op_macro_expansion_operator_10() { return }

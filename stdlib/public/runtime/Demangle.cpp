@@ -2364,6 +2364,8 @@ enum : uint32_t {
   GeneratedHideLocalNameContexts = 1 << 5,
   GeneratedHideClosureSignature = 1 << 6,
   GeneratedShowModuleNames = 1 << 7,
+  GeneratedHideContexts = 1 << 8,
+  GeneratedHidePrivateDiscriminators = 1 << 9,
 };
 
 /// The flags to give `_swift_generatedDemangleSymbol` to ask for what `options` ask for, if it can
@@ -2372,8 +2374,11 @@ enum : uint32_t {
 static bool generatedDemanglerFlags(const Demangle::DemangleOptions &options,
                                     uint32_t &flags) {
   using Options = Demangle::DemangleOptions;
-  auto sameOtherwise = [&](const Options &other) {
-    return options.QualifyEntities == other.QualifyEntities &&
+  // `ignoringContexts` leaves out the two that it has flags for: whether the contexts of a name are written, and the
+  // discriminators of the names that are private
+  auto sameOtherwise = [&](const Options &other, bool ignoringContexts = false) {
+    return (ignoringContexts || (options.QualifyEntities == other.QualifyEntities &&
+                                 options.ShowPrivateDiscriminators == other.ShowPrivateDiscriminators)) &&
            options.DisplayExtensionContexts == other.DisplayExtensionContexts &&
            options.DisplayUnmangledSuffix == other.DisplayUnmangledSuffix &&
            options.DisplayModuleNames == other.DisplayModuleNames &&
@@ -2387,8 +2392,6 @@ static bool generatedDemanglerFlags(const Demangle::DemangleOptions &options,
            options.ShortenThunk == other.ShortenThunk &&
            options.ShortenValueWitness == other.ShortenValueWitness &&
            options.ShortenArchetype == other.ShortenArchetype &&
-           options.ShowPrivateDiscriminators ==
-               other.ShowPrivateDiscriminators &&
            options.ShowFunctionArgumentTypes ==
                other.ShowFunctionArgumentTypes &&
            options.PrintForTypeName == other.PrintForTypeName &&
@@ -2421,9 +2424,13 @@ static bool generatedDemanglerFlags(const Demangle::DemangleOptions &options,
       return true;
     }
   }
-  if (!sameOtherwise(Options()))
+  if (!sameOtherwise(Options(), /*ignoringContexts*/ true))
     return false;
   flags = 0;
+  if (!options.QualifyEntities)
+    flags |= GeneratedHideContexts;
+  if (!options.ShowPrivateDiscriminators)
+    flags |= GeneratedHidePrivateDiscriminators;
   if (options.SynthesizeSugarOnTypes)
     flags |= GeneratedSugar;
   if (!options.DisplayStdlibModule)

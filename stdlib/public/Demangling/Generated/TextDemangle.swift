@@ -34,6 +34,10 @@ extension _Demangler {
     /// Write the module that something is in (`DisplayModuleNames`).  If it isn't given, it is written
     /// unless `simplified`, as in the compiler's simplified options.
     var displaysModuleNames: Bool?
+    /// Write the contexts that things are in, which are their types and functions and modules (`QualifyEntities`)
+    var qualifiesEntities: Bool
+    /// Write the discriminators of private names (`ShowPrivateDiscriminators`)
+    var showsPrivateDiscriminators: Bool
 
     /// Makes options from the given settings.
     init(
@@ -47,7 +51,9 @@ extension _Demangler {
       displaysLocalNameContexts: Bool = true,
       showsClosureSignature: Bool = true,
       hidingModule: String = "",
-      displaysModuleNames: Bool? = nil
+      displaysModuleNames: Bool? = nil,
+      qualifiesEntities: Bool = true,
+      showsPrivateDiscriminators: Bool = true
     ) {
       self.simplified = simplified
       self.allowsAllocation = allowsAllocation
@@ -60,17 +66,22 @@ extension _Demangler {
       self.showsClosureSignature = showsClosureSignature
       self.hidingModule = hidingModule
       self.displaysModuleNames = displaysModuleNames
+      self.qualifiesEntities = qualifiesEntities
+      self.showsPrivateDiscriminators = showsPrivateDiscriminators
     }
 
     /// What the machine is asked.  The simplified options of the compiler write sugar, whatever
     /// `synthesizesSugar` says.
     var machineOptions: MachineOptions {
+      // A name that has no context has no module either, whatever the options for modules say
       return MachineOptions(
         simplified: simplified, retroactive: showsRetroactiveConformances,
-        sugar: synthesizesSugar || simplified, stdlibModule: displaysStdlibModule,
-        objcModule: displaysObjCModule, debuggerModule: displaysDebuggerGeneratedModule,
+        sugar: synthesizesSugar || simplified, stdlibModule: displaysStdlibModule && qualifiesEntities,
+        objcModule: displaysObjCModule && qualifiesEntities,
+        debuggerModule: displaysDebuggerGeneratedModule && qualifiesEntities,
         localNameContexts: displaysLocalNameContexts, closureSignature: showsClosureSignature,
-        moduleNames: displaysModuleNames ?? !simplified)
+        moduleNames: (displaysModuleNames ?? !simplified) && qualifiesEntities, qualify: qualifiesEntities,
+        privateDiscriminators: showsPrivateDiscriminators)
     }
   }
 }

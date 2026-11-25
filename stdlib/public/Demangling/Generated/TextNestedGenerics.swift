@@ -118,6 +118,16 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
   ) throws(_Demangler.DemangleError) {
     // A type nested more deeply than this is an error, and not more of the C stack
     guard depth < 100 else { throw .stackFull(position: position) }
+    // With no contexts written the text of the type is only its name, which has the arguments of its own level, and the
+    // arguments of the levels that it is in aren't written
+    if !option_qualify {
+      try append(_Demangler.Entry(kind: .none, text: id))
+      if levels >= 1 {
+        let (s, e) = bounds(ofGroup: groups - 1, from: first, to: last)
+        try appendArguments(from: s, to: e)
+      }
+      return
+    }
     let node = nodes[Int(id)]
     // `(extension in M):` and the extended type, and its signature: the arguments
     // of the extended type come before the signature
