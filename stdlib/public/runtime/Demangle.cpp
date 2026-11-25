@@ -2338,6 +2338,30 @@ bool swift::_swift_generatedMangledNameOfMetadata(const Metadata *type, std::str
   name.resize(length);
   return writeGeneratedName(walker.ops.data(), walker.ops.size(), &name[0], length) == length;
 }
+
+// Writes the type that is mangled at `name` in the old mangling, which `GeneratedLegacyClassName.swift` does.  It
+// returns how long the text is, which can be more than `capacity`, in which case nothing is written, and -1 for a type
+// that the writer of the old mangling can't write.
+SWIFT_CC(swift) SWIFT_RUNTIME_STDLIB_INTERNAL
+intptr_t _swift_generatedLegacyTypeName(const uint8_t *name, size_t length, uint8_t *output, size_t capacity);
+
+bool swift::_swift_generatedLegacyNameOfMetadata(const Metadata *type, std::string &name) {
+  std::string mangled;
+  if (!_swift_generatedMangledNameOfMetadata(type, mangled, nullptr))
+    return false;
+  char buffer[256];
+  auto length = _swift_generatedLegacyTypeName(reinterpret_cast<const uint8_t *>(mangled.data()), mangled.size(),
+                                               reinterpret_cast<uint8_t *>(buffer), sizeof(buffer));
+  if (length < 0)
+    return false;
+  if ((size_t)length <= sizeof(buffer)) {
+    name.assign(buffer, length);
+    return true;
+  }
+  name.resize(length);
+  return _swift_generatedLegacyTypeName(reinterpret_cast<const uint8_t *>(mangled.data()), mangled.size(),
+                                        reinterpret_cast<uint8_t *>(&name[0]), length) == length;
+}
 #endif
 
 #if SWIFT_STDLIB_USE_GENERATED_DEMANGLER

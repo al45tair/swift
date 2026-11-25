@@ -320,6 +320,11 @@ public:
   bool _swift_generatedMangledNameOfMetadata(const Metadata *type,
                                              std::string &name,
                                              const char **why = nullptr);
+
+  /// The name that the Objective-C runtime has of a generic class, which is the type in the mangling of Swift 3 and
+  /// before, made from the mangled name of the type by the writer that is generated from the grammar of that mangling.
+  /// It returns false for a type that the writer can't write, which is left to the old mangler.
+  bool _swift_generatedLegacyNameOfMetadata(const Metadata *type, std::string &name);
 #endif
 
   /// Build the demangling for the generic type that's created by specializing

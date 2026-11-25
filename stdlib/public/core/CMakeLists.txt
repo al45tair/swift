@@ -339,7 +339,8 @@ if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
   list(APPEND generated_demangler_sources
     "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedDemanglerEntryPoint.swift"
     "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMangledNameStream.swift"
-    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedExtendedContext.swift")
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedExtendedContext.swift"
+    "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedLegacyClassName.swift")
   if(SWIFT_STDLIB_USE_GENERATED_METADATA_LOOKUP)
     list(APPEND generated_demangler_sources
       "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/GeneratedMetadataLookup.swift")

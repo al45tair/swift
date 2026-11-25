@@ -4121,25 +4121,47 @@ static char *copyEmergencyName(ClassMetadata *theClass) {
 }
 
 static char *copyGenericClassObjCName(ClassMetadata *theClass) {
-  // Use the remangler to generate a mangled name from the type metadata.
+  // The old mangling of the type, which the writer that is generated from its grammar makes if it can, or else the
+  // remangler
+  std::string generated;
+  bool isGenerated = false;
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+  auto mode = runtime::environment::SWIFT_DEBUG_GENERATED_LEGACY_CLASS_NAME();
+  if (mode)
+    isGenerated = _swift_generatedLegacyNameOfMetadata(theClass, generated);
+#endif
   Demangle::StackAllocatedDemangler<4096> Dem;
+  llvm::StringRef string;
+  Demangle::ManglingErrorOr<llvm::StringRef> mangling;
+  if (isGenerated
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+      && mode < 2
+#endif
+      ) {
+    string = generated;
+  } else {
+    // Use the remangler to generate a mangled name from the type metadata.
+    auto demangling = _swift_buildDemanglingForMetadata(theClass, Dem);
+    if (!demangling) {
+      return copyEmergencyName(theClass);
+    }
 
-  auto demangling = _swift_buildDemanglingForMetadata(theClass, Dem);
-  if (!demangling) {
-    return copyEmergencyName(theClass);
+    // Remangle that into a new type mangling string.
+    auto typeNode = Dem.createNode(Demangle::Node::Kind::TypeMangling);
+    typeNode->addChild(demangling, Dem);
+    auto globalNode = Dem.createNode(Demangle::Node::Kind::Global);
+    globalNode->addChild(typeNode, Dem);
+
+    mangling = Demangle::mangleNodeOld(globalNode, Dem);
+    if (!mangling.isSuccess()) {
+      return copyEmergencyName(theClass);
+    }
+    string = mangling.result();
+#if SWIFT_STDLIB_USE_GENERATED_DEMANGLER
+    if (isGenerated && generated != string.str())
+      swift::fatalError(0, "generated class name '%s' differs from '%s'\n", generated.c_str(), string.str().c_str());
+#endif
   }
-
-  // Remangle that into a new type mangling string.
-  auto typeNode = Dem.createNode(Demangle::Node::Kind::TypeMangling);
-  typeNode->addChild(demangling, Dem);
-  auto globalNode = Dem.createNode(Demangle::Node::Kind::Global);
-  globalNode->addChild(typeNode, Dem);
-
-  auto mangling = Demangle::mangleNodeOld(globalNode, Dem);
-  if (!mangling.isSuccess()) {
-    return copyEmergencyName(theClass);
-  }
-  llvm::StringRef string = mangling.result();
 
   // If the class is in the Swift module, add a $ to the end of the ObjC
   // name. The old and new Swift libraries must be able to coexist in

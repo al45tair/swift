@@ -131,6 +131,13 @@ VARIABLE(SWIFT_DEBUG_GENERATED_TYPE_NAME, uint8, 1,
          "stops if they make different names, and 3 says so and goes on, and says at exit how many names the generated "
          "one made.")
 
+VARIABLE(SWIFT_DEBUG_GENERATED_LEGACY_CLASS_NAME, uint8, 1,
+         "How to make the name that the Objective-C runtime has of a generic class, which is its type in the mangling "
+         "of Swift 3 and before, if the runtime is built with the generated demangler: 0 uses only the C++ "
+         "remangler, 1 (the default) tries the writer that is generated from the grammar of that mangling first, and "
+         "leaves what it doesn't write to the C++ one, and 2 also makes the name with the C++ one, and stops if "
+         "they make different names.")
+
 VARIABLE(SWIFT_DEBUG_GENERATED_MANGLED_NAME_LOG, string, "",
          "A file to add a line to at exit, with the mode of the generated "
          "mangled name at 3: how many names the generated writer made and how "
