@@ -587,7 +587,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     guard start + count <= context.valueScratchCapacity else { throw _Demangler.DemangleError.listsFull(position: position) }
     var i = 0
     while i < count {
-      context.setScratchValue(storedValue(item(entry, i)), at: start + i)
+      context.setScratchValue(try glValue(item(entry, i)), at: start + i)
       i += 1
     }
     context.valueScratchCount = start + count
@@ -617,7 +617,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       let list = item(levels, level)
       var i = 0
       while i < itemCount(list) {
-        context.setScratchValue(storedValue(item(list, i)), at: slot)
+        context.setScratchValue(try glValue(item(list, i)), at: slot)
         slot += 1
         i += 1
       }
@@ -627,18 +627,68 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     let arguments = context.scratchValues(from: start, count: total)
     let made: Context.Builder.Value?
     if !outerHasArguments {
-      made = context.builder.boundGeneric(base: storedValue(base), arguments: arguments)
+      made = context.builder.boundGeneric(base: try glValue(base), arguments: arguments)
     } else {
       var counts = try rawList(of: Int.self, count: levelCount)
       level = 0
       while level < levelCount { counts.append(itemCount(item(levels, level))); level += 1 }
       made = context.builder.nestedBoundGeneric(
-        base: storedValue(base),
+        base: try glValue(base),
         arguments: _Demangler.GenericArguments(arguments: arguments, levels: counts.list, conformances: _Demangler.List()))
     }
     let index = try addValue(try need(made))
     releaseScratch()
     return index
+  }
+
+  /// The value that a type entry stands for: the one that the builder made, or the tuple whose elements it has
+  private mutating func glValue(_ entry: _Demangler.Entry) throws(_Demangler.DemangleError) -> Context.Builder.Value {
+    if entry.text != 0 { return storedValue(entry) }
+    guard entry.variant == 1, entry.listCount >= 0 else { throw _Demangler.DemangleError.builderFailed(position: position) }
+    return try need(context.builder.tuple(try glElements(entry)))
+  }
+
+  /// The parameters that the elements of a tuple are: each is a recipe of a label that may not be there and a type
+  private mutating func glElements(_ tuple: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.List<_Demangler.Parameter<Context.Builder.Value>> {
+    let count = itemCount(tuple)
+    var parameters = try rawList(of: _Demangler.Parameter<Context.Builder.Value>.self, count: count)
+    var i = 0
+    while i < count {
+      let element = item(tuple, i)
+      let label = recipeItem(element, 0)
+      let type = recipeItem(element, 1)
+      parameters.append(_Demangler.Parameter(
+        type: try glValue(type), noDerivative: nil,
+        convention: type.flags & 16 != 0 ? _Demangler.ParamConvention.inout : nil,
+        isolated: nil, sending: nil, compileTimeLiteral: nil, compileTimeConstant: nil,
+        label: label.kind != .none ? try name(label) : nil, variadic: nil))
+      i += 1
+    }
+    return parameters.list
+  }
+
+  /// The parameters of a function, which are the elements of the tuple that it is given, or its one parameter
+  private mutating func glParameters(_ entry: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.List<_Demangler.Parameter<Context.Builder.Value>> {
+    if entry.text == 0, entry.variant == 1, entry.listCount >= 0 { return try glElements(entry) }
+    var parameters = try rawList(of: _Demangler.Parameter<Context.Builder.Value>.self, count: 1)
+    parameters.append(_Demangler.Parameter(
+      type: try glValue(entry), noDerivative: nil,
+      convention: entry.flags & 16 != 0 ? _Demangler.ParamConvention.inout : nil,
+      isolated: nil, sending: nil, compileTimeLiteral: nil, compileTimeConstant: nil, label: nil, variadic: nil))
+    return parameters.list
+  }
+
+  /// The signature of a function from its recipe: its parameters, its result, and whether it throws, is async and sendable
+  private mutating func glSignature(_ entry: _Demangler.Entry) throws(_Demangler.DemangleError) -> _Demangler.FunctionSignature<Context.Builder.Value> {
+    let parameters = try glParameters(recipeItem(entry, 0))
+    let result = try glValue(recipeItem(entry, 1))
+    return _Demangler.FunctionSignature(
+      result: result, yields: nil, parameters: parameters,
+      attributes: _Demangler.FunctionAttributes(
+        async: recipeItem(entry, 3).kind != .none ? true : nil,
+        sendable: recipeItem(entry, 4).kind != .none ? true : nil,
+        throws: recipeItem(entry, 2).kind != .none ? _Demangler.Throws<Context.Builder.Value>.untyped : nil,
+        differentiable: nil, isolation: nil, sendingResult: nil))
   }
 
   /// The production of `addressor-kind` that starts here
@@ -5792,13 +5842,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `tuple-element#75` that starts here
-  private mutating func glChoose_tuple_element_75() throws(_Demangler.DemangleError) -> Int {
+  /// The production of `type#78` that starts here
+  private mutating func glChoose_type_78() throws(_Demangler.DemangleError) -> Int {
     guard position < input.count else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x31...0x39:
+    case 0x47:
       return 296
       break
     default: break
@@ -5806,23 +5856,116 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `tuple-element#75` is can start here
-  private func glStarts_tuple_element_75() -> Bool {
+  /// Whether something that `type#78` is can start here
+  private func glStarts_type_78() -> Bool {
     guard position < input.count else { return false }
     switch byte(unchecked: position) {
-    case 0x31...0x39:
+    case 0x47:
       return true
     default: return false
     }
   }
 
-  /// The production of `type#79` that starts here
-  private mutating func glChoose_type_79() throws(_Demangler.DemangleError) -> Int {
+  /// The production of `type#82` that starts here
+  private mutating func glChoose_type_82() throws(_Demangler.DemangleError) -> Int {
     guard position < input.count else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
+    case 0x42:
+      return 297
+      break
+    case 0x43:
+      return 297
+      break
+    case 0x44:
+      return 297
+      break
+    case 0x45:
+      if matches("ERR") { return 297 }
+      break
+    case 0x46:
+      return 297
+      break
     case 0x47:
+      return 297
+      break
+    case 0x4B:
+      return 297
+      break
+    case 0x4D:
+      return 297
+      break
+    case 0x4F:
+      return 297
+      break
+    case 0x50:
+      if matches("PM") { return 297 }
+      return 297
+      break
+    case 0x51:
+      if matches("QU") { return 297 }
+      if matches("Qu") { return 297 }
+      return 297
+      break
+    case 0x52:
+      return 297
+      break
+    case 0x53:
+      return 297
+      break
+    case 0x54:
+      return 297
+      break
+    case 0x56:
+      return 297
+      break
+    case 0x57:
+      return 297
+      break
+    case 0x58:
+      if matches("XPM") { return 297 }
+      if matches("XB") { return 297 }
+      if matches("XF") { return 297 }
+      if matches("XM") { return 297 }
+      if matches("XP") { return 297 }
+      if matches("Xb") { return 297 }
+      if matches("Xf") { return 297 }
+      if matches("Xo") { return 297 }
+      if matches("Xu") { return 297 }
+      if matches("Xw") { return 297 }
+      break
+    case 0x5F:
+      return 297
+      break
+    case 0x61:
+      return 297
+      break
+    case 0x62:
+      return 297
+      break
+    case 0x63:
+      return 297
+      break
+    case 0x66:
+      return 297
+      break
+    case 0x6B:
+      return 297
+      break
+    case 0x71:
+      return 297
+      break
+    case 0x74:
+      return 297
+      break
+    case 0x75:
+      return 297
+      break
+    case 0x77:
+      return 297
+      break
+    case 0x78:
       return 297
       break
     default: break
@@ -5830,125 +5973,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `type#79` is can start here
-  private func glStarts_type_79() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `type#83` that starts here
-  private mutating func glChoose_type_83() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x42:
-      return 298
-      break
-    case 0x43:
-      return 298
-      break
-    case 0x44:
-      return 298
-      break
-    case 0x45:
-      if matches("ERR") { return 298 }
-      break
-    case 0x46:
-      return 298
-      break
-    case 0x47:
-      return 298
-      break
-    case 0x4B:
-      return 298
-      break
-    case 0x4D:
-      return 298
-      break
-    case 0x4F:
-      return 298
-      break
-    case 0x50:
-      if matches("PM") { return 298 }
-      return 298
-      break
-    case 0x51:
-      if matches("QU") { return 298 }
-      if matches("Qu") { return 298 }
-      return 298
-      break
-    case 0x52:
-      return 298
-      break
-    case 0x53:
-      return 298
-      break
-    case 0x54:
-      return 298
-      break
-    case 0x56:
-      return 298
-      break
-    case 0x57:
-      return 298
-      break
-    case 0x58:
-      if matches("XPM") { return 298 }
-      if matches("XB") { return 298 }
-      if matches("XF") { return 298 }
-      if matches("XM") { return 298 }
-      if matches("XP") { return 298 }
-      if matches("Xb") { return 298 }
-      if matches("Xf") { return 298 }
-      if matches("Xo") { return 298 }
-      if matches("Xu") { return 298 }
-      if matches("Xw") { return 298 }
-      break
-    case 0x5F:
-      return 298
-      break
-    case 0x61:
-      return 298
-      break
-    case 0x62:
-      return 298
-      break
-    case 0x63:
-      return 298
-      break
-    case 0x66:
-      return 298
-      break
-    case 0x6B:
-      return 298
-      break
-    case 0x71:
-      return 298
-      break
-    case 0x74:
-      return 298
-      break
-    case 0x75:
-      return 298
-      break
-    case 0x77:
-      return 298
-      break
-    case 0x78:
-      return 298
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `type#83` is can start here
-  private func glStarts_type_83() -> Bool {
+  /// Whether something that `type#82` is can start here
+  private func glStarts_type_82() -> Bool {
     guard position < input.count else { return false }
     switch byte(unchecked: position) {
     case 0x42:
@@ -6025,25 +6051,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `wrapped-name#88` that starts here
-  private mutating func glChoose_wrapped_name_88() throws(_Demangler.DemangleError) -> Int {
+  /// The production of `wrapped-name#87` that starts here
+  private mutating func glChoose_wrapped_name_87() throws(_Demangler.DemangleError) -> Int {
     guard position < input.count else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x61:
-      return 299
+      return 298
       break
     case 0x6C:
-      return 300
+      return 299
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `wrapped-name#88` is can start here
-  private func glStarts_wrapped_name_88() -> Bool {
+  /// Whether something that `wrapped-name#87` is can start here
+  private func glStarts_wrapped_name_87() -> Bool {
     guard position < input.count else { return false }
     switch byte(unchecked: position) {
     case 0x61:
@@ -6054,43 +6080,43 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `wrapped-name#89` that starts here
-  private mutating func glChoose_wrapped_name_89() throws(_Demangler.DemangleError) -> Int {
+  /// The production of `wrapped-name#88` that starts here
+  private mutating func glChoose_wrapped_name_88() throws(_Demangler.DemangleError) -> Int {
     guard position < input.count else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x47:
-      return 302
-      break
-    case 0x4D:
-      return 308
-      break
-    case 0x57:
-      return 306
-      break
-    case 0x67:
       return 301
       break
-    case 0x6D:
-      return 304
-      break
-    case 0x72:
+    case 0x4D:
       return 307
       break
-    case 0x73:
+    case 0x57:
+      return 305
+      break
+    case 0x67:
+      return 300
+      break
+    case 0x6D:
       return 303
       break
+    case 0x72:
+      return 306
+      break
+    case 0x73:
+      return 302
+      break
     case 0x77:
-      return 305
+      return 304
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `wrapped-name#89` is can start here
-  private func glStarts_wrapped_name_89() -> Bool {
+  /// Whether something that `wrapped-name#88` is can start here
+  private func glStarts_wrapped_name_88() -> Bool {
     guard position < input.count else { return false }
     switch byte(unchecked: position) {
     case 0x47:
@@ -6363,7 +6389,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         stack[top].listStart = scratchCount
-        stack[top].flags = (scratch[base + 0].flags >> 9) & 0xFF
+        stack[top].flags = (scratch[base + 0].flags >> 10) & 0xFF
         state = 2
       case 2:
         if stack[top].flags > 0 {
@@ -6387,12 +6413,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
           result.text = try glBoundGeneric(base: o1, levels: o2)
-        guard !(scratch[base + 0].flags & 16 != 0) else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        guard !(scratch[base + 0].flags & 32 != 0) else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         if scratch[base + 1].flags & 1 != 0 {
           guard scratch[base + 0].flags & 4 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         }
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -6684,9 +6710,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         result.flags |= 8
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -6709,7 +6735,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_substitution())
         return nil
       case 1:
-        if scratch[base + 0].flags & 16 != 0 {
+        if scratch[base + 0].flags & 32 != 0 {
           stack[top].place = 2
           try glPushFrame(try glChoose_decl_name())
           return nil
@@ -6718,18 +6744,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 2
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        guard scratch[base + 0].flags & 16 != 0 || scratch[base + 0].flags & 64 != 0 || scratch[base + 0].flags & 8 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 128 != 0 || scratch[base + 0].flags & 8 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         if !(scratch[base + 1].kind != .none) {
-          result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-          result.flags |= scratch[base + 0].flags & 511
+          result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+          result.flags |= scratch[base + 0].flags & 1023
         }
         if scratch[base + 1].kind != .none {
-          result.flags |= 64
+          result.flags |= 128
         }
         if scratch[base + 1].kind != .none {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         if scratch[base + 1].kind != .none {
           try appendSubstitution(result)
@@ -6756,8 +6782,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7000,9 +7026,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7027,8 +7054,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.module(name: staticName("Swift")))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7052,9 +7079,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7085,7 +7113,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7120,7 +7148,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7147,10 +7175,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 2
+          result = o1
+          result.flags = 0
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7177,9 +7206,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7203,8 +7232,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7228,8 +7257,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7253,8 +7282,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7278,9 +7307,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7304,9 +7334,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7423,8 +7454,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         guard scratch[base + 0].flags & 2 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7685,9 +7716,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -7710,8 +7741,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7734,8 +7765,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7758,8 +7789,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7782,8 +7813,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7806,8 +7837,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7830,8 +7861,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7861,18 +7892,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if scratch[base + 1].flags & 32 != 0 {
-          result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
-        }
-        if scratch[base + 1].flags & 128 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        if scratch[base + 1].flags & 64 != 0 {
+          result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         }
         if scratch[base + 1].flags & 256 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 2
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        }
+        if scratch[base + 1].flags & 512 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
+          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         scratchCount = base
         depth -= 1
@@ -7896,8 +7927,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7920,8 +7951,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7948,7 +7979,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 32
+        result.flags |= 64
         scratchCount = base
         depth -= 1
         return result
@@ -8315,6 +8346,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 7:
         var result = _Demangler.Entry(kind: glValue, text: 0)
+        let o1 = scratch[base + 0]
+        let o2 = scratch[base + 1]
+        let o3 = scratch[base + 2]
+        let o6 = scratch[base + 5]
+        let o7 = scratch[base + 6]
+        if scratch[base + 3].kind != .none {
+          throw _Demangler.DemangleError.unsupported(position: position)
+        } else if scratch[base + 4].kind != .none {
+          throw _Demangler.DemangleError.unsupported(position: position)
+        } else {
+          result.variant = 1
+          let recipeStart = itemsCount
+          try appendItem(o6)
+          try appendItem(o7)
+          try appendItem(o1)
+          try appendItem(o3)
+          try appendItem(o2)
+          result.prefix = Int32(truncatingIfNeeded: recipeStart)
+        }
         scratchCount = base
         depth -= 1
         return result
@@ -8571,7 +8621,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -9029,15 +9080,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 256 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        if !(scratch[base + 1].flags & 512 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
-        if scratch[base + 1].flags & 256 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 2
+        if scratch[base + 1].flags & 512 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         scratchCount = base
         depth -= 1
@@ -9061,8 +9112,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -9085,8 +9136,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -9112,7 +9163,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 2
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -9134,7 +9185,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -9651,7 +9702,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10106,7 +10158,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10142,7 +10195,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10178,7 +10232,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10214,7 +10269,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10250,7 +10306,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10286,7 +10343,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10374,7 +10432,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         scratchCount = base
         depth -= 1
         return result
@@ -10462,8 +10521,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.module(name: staticName("Swift")))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -10487,10 +10546,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        guard scratch[base + 0].flags & 16 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        guard scratch[base + 0].flags & 32 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10514,9 +10574,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10543,8 +10604,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.module(name: try name(o1)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10572,8 +10633,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10598,9 +10659,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10624,9 +10686,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10650,9 +10713,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10684,13 +10748,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.protocolType(parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.protocolType(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 64
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        result.flags |= 128
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10743,7 +10807,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_substitution())
         return nil
       case 1:
-        if scratch[base + 0].flags & 16 != 0 {
+        if scratch[base + 0].flags & 32 != 0 {
           stack[top].place = 2
           try glPushFrame(try glChoose_decl_name())
           return nil
@@ -10755,24 +10819,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
         if !(scratch[base + 1].kind != .none) {
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         } else if scratch[base + 1].kind != .none {
-          let made = try need(context.builder.`protocol`(parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.`protocol`(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
         }
-        guard scratch[base + 0].flags & 16 != 0 || scratch[base + 0].flags & 64 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 128 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         if !(scratch[base + 1].kind != .none) {
-          result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-          result.flags |= scratch[base + 0].flags & 511
+          result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+          result.flags |= scratch[base + 0].flags & 1023
         }
         if scratch[base + 1].kind != .none {
-          result.flags |= 64
+          result.flags |= 128
         }
         if scratch[base + 1].kind != .none {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         if scratch[base + 1].kind != .none {
           try appendSubstitution(result)
@@ -10800,9 +10865,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -10832,8 +10898,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.`protocol`(parent: try need(context.builder.module(name: staticName("Swift"))), name: try glDeclName(o1)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 64
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags |= 128
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10863,13 +10929,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.`protocol`(parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.`protocol`(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 64
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        result.flags |= 128
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10998,7 +11064,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11020,7 +11086,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11042,7 +11108,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11064,7 +11130,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11086,7 +11152,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11112,7 +11178,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11138,7 +11204,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11169,7 +11235,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 128
+        result.flags |= 256
         scratchCount = base
         depth -= 1
         return result
@@ -11312,15 +11378,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 256 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        if !(scratch[base + 1].flags & 512 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
-        if scratch[base + 1].flags & 256 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 2
+        if scratch[base + 1].flags & 512 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         scratchCount = base
         depth -= 1
@@ -11348,9 +11414,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -11375,8 +11442,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.module(name: staticName("__C")))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11401,8 +11468,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.module(name: staticName("__C_Synthesized")))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 16
-        result.flags = (result.flags & ~(0xFF << 9)) | (0 << 9)
+        result.flags |= 32
+        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11428,7 +11495,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11454,7 +11521,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11480,7 +11547,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11506,7 +11573,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11532,7 +11599,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11558,7 +11625,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11584,7 +11651,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11610,7 +11677,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11636,7 +11703,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11662,7 +11729,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11688,7 +11755,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11714,7 +11781,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11740,7 +11807,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11766,7 +11833,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11792,7 +11859,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11818,7 +11885,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 9)) | (1 << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
         scratchCount = base
         depth -= 1
         return result
@@ -11861,10 +11928,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        if glStarts_tuple_element_75() {
-          stack[top].place = 1
-          try glPushFrame(try glChoose_tuple_element_75())
-          return nil
+        if glIsFirst_IDENTIFIER() {
+          guard let token = try glToken_IDENTIFIER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+          try collect(token)
+          state = 1
+          continue
         }
         try collect(_Demangler.Entry.absent)
         state = 1
@@ -11874,6 +11942,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
+        let o1 = scratch[base + 0]
+        let o2 = scratch[base + 1]
+          result.variant = 1
+          let recipeStart = itemsCount
+          try appendItem(o1)
+          try appendItem(o2)
+          result.prefix = Int32(truncatingIfNeeded: recipeStart)
         scratchCount = base
         depth -= 1
         return result
@@ -11931,12 +12006,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.typeAlias(parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.typeAlias(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -11963,7 +12038,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.specialFunction(try glSignature(o1), kind: .block))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -11989,7 +12067,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.specialFunction(try glSignature(o1), kind: .c))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -12015,7 +12096,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.function(try glSignature(o1)))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -12041,7 +12125,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.specialFunction(try glSignature(o1), kind: .uncurried))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -12067,7 +12154,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.specialFunction(try glSignature(o1), kind: .autoclosure))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -12094,7 +12184,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.dynamicSelf(storedValue(o1)))
+          let made = try need(context.builder.dynamicSelf(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12147,9 +12237,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -12176,7 +12267,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.metatype(storedValue(o1)))
+          let made = try need(context.builder.metatype(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12235,7 +12326,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.existentialMetatype(storedValue(o1)))
+          let made = try need(context.builder.existentialMetatype(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12405,9 +12496,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("XB") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_type_79() {
+        if glStarts_type_78() {
           stack[top].place = 2
-          try glPushFrame(try glChoose_type_79())
+          try glPushFrame(try glChoose_type_78())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -12435,9 +12526,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 5
       case 5:
-        if glStarts_type_83() {
+        if glStarts_type_82() {
           stack[top].place = 6
-          try glPushFrame(try glChoose_type_83())
+          try glPushFrame(try glChoose_type_82())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -12470,7 +12561,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          let made = try need(context.builder.specialFunction(try glSignature(o1), kind: .thin))
+          result.text = try addValue(made)
+          releaseScratch()
         scratchCount = base
         depth -= 1
         return result
@@ -12497,7 +12591,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.unownedStorage(storedValue(o1)))
+          let made = try need(context.builder.unownedStorage(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12526,7 +12620,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.unmanagedStorage(storedValue(o1)))
+          let made = try need(context.builder.unmanagedStorage(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12555,7 +12649,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          let made = try need(context.builder.weakStorage(storedValue(o1)))
+          let made = try need(context.builder.weakStorage(try glValue(o1)))
           result.text = try addValue(made)
           releaseScratch()
         scratchCount = base
@@ -12785,7 +12879,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          result = o1
+          result.flags = 0
+        result.flags |= 16
         scratchCount = base
         depth -= 1
         return result
@@ -12835,13 +12932,14 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-        if scratch[base + 0].flags & 16 != 0 {
+        if scratch[base + 0].flags & 32 != 0 {
           throw _Demangler.DemangleError.unsupported(position: position)
         } else {
-          result.text = o1.text
+          result = o1
+          result.flags = 0
         }
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -12885,7 +12983,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 4
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
+        let o1 = scratch[base + 0]
+          result.variant = 1
+          result.listStart = o1.listStart
+          result.listCount = o1.listCount
         scratchCount = base
         depth -= 1
         return result
@@ -12983,9 +13084,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
-          result.text = o1.text
-        result.flags = (result.flags & ~130560) | (scratch[base + 0].flags & 130560)
-        result.flags |= scratch[base + 0].flags & 511
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
+        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -13017,13 +13119,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.nominal(kind: .structure, parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.nominal(kind: .structure, parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13056,13 +13158,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.nominal(kind: .`enum`, parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.nominal(kind: .`enum`, parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13095,14 +13197,14 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let o1 = scratch[base + 0]
         let o2 = scratch[base + 1]
-          let made = try need(context.builder.nominal(kind: .`class`, parent: storedValue(o1), name: try glDeclName(o2)))
+          let made = try need(context.builder.nominal(kind: .`class`, parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 8
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
         guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13203,15 +13305,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 256 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 1
+        if !(scratch[base + 1].flags & 512 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
-        if scratch[base + 1].flags & 256 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 9) & 0xFF) + 2
+        if scratch[base + 1].flags & 512 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
           guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 9)) | (_Demangler.EntryFlags(counted) << 9)
+          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
         }
         scratchCount = base
         depth -= 1
@@ -13231,7 +13333,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_wrapped_name_88())
+        try glPushFrame(try glChoose_wrapped_name_87())
         return nil
       case 1:
         stack[top].place = 2
@@ -13247,7 +13349,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 512
         scratchCount = base
         depth -= 1
         return result
@@ -13266,7 +13368,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_wrapped_name_89())
+        try glPushFrame(try glChoose_wrapped_name_88())
         return nil
       case 1:
         stack[top].place = 2
@@ -13278,7 +13380,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 512
         scratchCount = base
         depth -= 1
         return result
@@ -14320,30 +14422,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// tuple-element#75 (production 296)
+  /// type#78 (production 296)
   private mutating func glStep_296() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard let token = try glToken_IDENTIFIER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// type#79 (production 297)
-  private mutating func glStep_297() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14367,8 +14447,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type#83 (production 298)
-  private mutating func glStep_298() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type#82 (production 297)
+  private mutating func glStep_297() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14407,8 +14487,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#88 (production 299)
-  private mutating func glStep_299() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#87 (production 298)
+  private mutating func glStep_298() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14416,6 +14496,27 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         guard consume("a") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name#87 (production 299)
+  private mutating func glStep_299() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
@@ -14436,27 +14537,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#89 (production 301)
-  private mutating func glStep_301() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
         guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
@@ -14470,8 +14550,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 302)
-  private mutating func glStep_302() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 301)
+  private mutating func glStep_301() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14491,8 +14571,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 303)
-  private mutating func glStep_303() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 302)
+  private mutating func glStep_302() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14512,8 +14592,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 304)
-  private mutating func glStep_304() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 303)
+  private mutating func glStep_303() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14533,8 +14613,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 305)
-  private mutating func glStep_305() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 304)
+  private mutating func glStep_304() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14554,8 +14634,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 306)
-  private mutating func glStep_306() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 305)
+  private mutating func glStep_305() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14575,8 +14655,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 307)
-  private mutating func glStep_307() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 306)
+  private mutating func glStep_306() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14596,8 +14676,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name#89 (production 308)
-  private mutating func glStep_308() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name#88 (production 307)
+  private mutating func glStep_307() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14928,7 +15008,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 305: return try glStep_305()
     case 306: return try glStep_306()
     case 307: return try glStep_307()
-    case 308: return try glStep_308()
     default: throw _Demangler.DemangleError.unsupported(position: position)
     }
   }

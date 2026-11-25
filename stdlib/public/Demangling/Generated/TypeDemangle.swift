@@ -65,7 +65,7 @@ extension _Demangler {
         kids = scale * 8
         chunks = 3 * scale * 6 + 2
         bytes = scale * 8
-        raw = scale * (8 + n / 16)
+        raw = scale * (16 + n / 4)
         values = min(limit, scale * (8 + n / 4))
         valueScratch = scale * (4 + n / 8)
         return
@@ -204,8 +204,9 @@ private func demangleLarge<Builder: _Demangler.TypeBuilder, Memory: _Demangler.D
 }
 
 // The room for the name that the Objective-C runtime has of a class.  What the names that were measured
-// need (the longest, of 80 bytes, took 14 frames of the stack, 5 operands, 5 of the table, 9 items, 8
-// nodes, 11 values and 3 for a list of them) is under half of each size.
+// need (a name of 57 bytes with a tuple and a function in it took 14 frames of the stack, 13 operands, 4 of
+// the table, 27 items, 9 nodes, 14 values, 3 for a list of them and 30 of the raw scratch) is under two
+// thirds of each size.
 
 /// The name of a class, with the three sizes of room that are on the stack, then room that is made to fit
 /// it, and then room that is allocated
@@ -248,16 +249,16 @@ private func demangleLegacySmall<Builder: _Demangler.TypeBuilder, Memory: _Deman
 ) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
   var stack = InlineArray<24, _Demangler.Entry>(uninitialized: ())
   var table = InlineArray<12, _Demangler.Entry>(uninitialized: ())
-  var items = InlineArray<12, _Demangler.Entry>(uninitialized: ())
-  var scratch = InlineArray<12, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<32, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<16, _Demangler.Entry>(uninitialized: ())
   var nodes = InlineArray<20, _Demangler.Node>(uninitialized: ())
   var kids = InlineArray<8, Int32>(uninitialized: ())
   var chunks = InlineArray<8, Int32>(uninitialized: ())
   var words = InlineArray<52, Int32>(uninitialized: ())
   var bytes = InlineArray<8, UInt8>(uninitialized: ())
-  var raw = InlineArray<16, UInt64>(uninitialized: ())
+  var raw = InlineArray<48, UInt64>(uninitialized: ())
   return try demangleWithRoom(
-    name, base: base, memory: memory, builder: &builder, values: 16, valueScratch: 8, raw: &raw,
+    name, base: base, memory: memory, builder: &builder, values: 24, valueScratch: 8, raw: &raw,
     stack: &stack, table: &table, items: &items, scratch: &scratch,
     nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
 }
@@ -269,16 +270,16 @@ private func demangleLegacyMedium<Builder: _Demangler.TypeBuilder, Memory: _Dema
 ) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
   var stack = InlineArray<40, _Demangler.Entry>(uninitialized: ())
   var table = InlineArray<20, _Demangler.Entry>(uninitialized: ())
-  var items = InlineArray<20, _Demangler.Entry>(uninitialized: ())
-  var scratch = InlineArray<16, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<48, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<24, _Demangler.Entry>(uninitialized: ())
   var nodes = InlineArray<28, _Demangler.Node>(uninitialized: ())
   var kids = InlineArray<8, Int32>(uninitialized: ())
   var chunks = InlineArray<8, Int32>(uninitialized: ())
   var words = InlineArray<52, Int32>(uninitialized: ())
   var bytes = InlineArray<8, UInt8>(uninitialized: ())
-  var raw = InlineArray<16, UInt64>(uninitialized: ())
+  var raw = InlineArray<96, UInt64>(uninitialized: ())
   return try demangleWithRoom(
-    name, base: base, memory: memory, builder: &builder, values: 24, valueScratch: 12, raw: &raw,
+    name, base: base, memory: memory, builder: &builder, values: 32, valueScratch: 12, raw: &raw,
     stack: &stack, table: &table, items: &items, scratch: &scratch,
     nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
 }
@@ -290,16 +291,16 @@ private func demangleLegacyLarge<Builder: _Demangler.TypeBuilder, Memory: _Deman
 ) throws(_Demangler.DemangleError) -> Builder.Value where Memory.Address == Builder.Address {
   var stack = InlineArray<72, _Demangler.Entry>(uninitialized: ())
   var table = InlineArray<36, _Demangler.Entry>(uninitialized: ())
-  var items = InlineArray<40, _Demangler.Entry>(uninitialized: ())
-  var scratch = InlineArray<24, _Demangler.Entry>(uninitialized: ())
+  var items = InlineArray<96, _Demangler.Entry>(uninitialized: ())
+  var scratch = InlineArray<40, _Demangler.Entry>(uninitialized: ())
   var nodes = InlineArray<48, _Demangler.Node>(uninitialized: ())
   var kids = InlineArray<8, Int32>(uninitialized: ())
   var chunks = InlineArray<8, Int32>(uninitialized: ())
   var words = InlineArray<52, Int32>(uninitialized: ())
   var bytes = InlineArray<8, UInt8>(uninitialized: ())
-  var raw = InlineArray<24, UInt64>(uninitialized: ())
+  var raw = InlineArray<160, UInt64>(uninitialized: ())
   return try demangleWithRoom(
-    name, base: base, memory: memory, builder: &builder, values: 40, valueScratch: 20, raw: &raw,
+    name, base: base, memory: memory, builder: &builder, values: 56, valueScratch: 20, raw: &raw,
     stack: &stack, table: &table, items: &items, scratch: &scratch,
     nodes: &nodes, kids: &kids, chunks: &chunks, words: &words, bytes: &bytes)
 }

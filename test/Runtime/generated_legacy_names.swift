@@ -42,6 +42,14 @@ let names = [
   "_TtGC4main12GenericClassaSo10CFArrayRef_",
   "_TtGC4main12GenericClassGS0_Si__",
   "_TtGCC4main5Outer5InnerSi_SS_",
+  // Tuples, and functions, which are what the runtime writes for a class with a type like that for its argument
+  "_TtGC4main12GenericClassTVS_11PlainStructOS_9PlainEnumS1___",
+  "_TtGC4main12GenericClassT1xSi1ySS__",
+  "_TtGC4main12GenericClassFMVS_11PlainStructS1__",
+  "_TtGC4main12GenericClassFzMVS_11PlainStructS1__",
+  "_TtGC4main12GenericClassFTVS_11PlainStructROS_9PlainEnum_Si_",
+  "_TtGC4main12GenericClassFT_T__",
+  "_TtGC4main12GenericClassFFSiSiSi_",
   // Not a generic class of this module
   "_TtGC4main11NoSuchClassSi_",
   // Not a name
@@ -63,5 +71,12 @@ for name in names {
 // CHECK: _TtGC4main12GenericClassaSo10CFArrayRef_ GenericClass<CFArrayRef>
 // CHECK: _TtGC4main12GenericClassGS0_Si__ GenericClass<GenericClass<Int>>
 // CHECK: _TtGCC4main5Outer5InnerSi_SS_ Inner<String>
+// CHECK: _TtGC4main12GenericClassTVS_11PlainStructOS_9PlainEnumS1___ GenericClass<(PlainStruct, PlainEnum, PlainStruct)>
+// CHECK: _TtGC4main12GenericClassT1xSi1ySS__ GenericClass<(x: Int, y: String)>
+// CHECK: _TtGC4main12GenericClassFMVS_11PlainStructS1__ GenericClass<(PlainStruct.Type) -> PlainStruct>
+// CHECK: _TtGC4main12GenericClassFzMVS_11PlainStructS1__ GenericClass<(PlainStruct.Type) throws -> PlainStruct>
+// CHECK: _TtGC4main12GenericClassFTVS_11PlainStructROS_9PlainEnum_Si_ GenericClass<(PlainStruct, inout PlainEnum) -> Int>
+// CHECK: _TtGC4main12GenericClassFT_T__ GenericClass<() -> ()>
+// CHECK: _TtGC4main12GenericClassFFSiSiSi_ GenericClass<((Int) -> Int) -> Int>
 // CHECK: _TtGC4main11NoSuchClassSi_ nil
 // CHECK: _TtGC4main12GenericClassSi nil
