@@ -247,6 +247,24 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return entry
   }
 
+  /// The number that an entry's text is, as the bits of an `Int` that the memory that the name is read from has: a number
+  /// that is more than that `Int` can be is one that has its high bit set, and a builder says no to it.  The width is the
+  /// size of a pointer in the memory, or of the `Int` of this platform if that is smaller, so that a name that is read from
+  /// the memory of a process with 4-byte pointers has no number that is more than 32 bits, whatever reads it.
+  func integerValue(_ entry: _Demangler.Entry) throws(_Demangler.DemangleError) -> Int {
+    let (value, overflow) = integerDigits(entry)
+    let width = min(context.memory.pointerSize, MemoryLayout<Int>.size) * 8
+    guard !overflow else { throw .unsupported(position: position) }
+    if width >= 64 {
+      guard let bits = UInt(exactly: value) else { throw .unsupported(position: position) }
+      return Int(bitPattern: bits)
+    }
+    guard value >> UInt64(width) == 0 else { throw .unsupported(position: position) }
+    // The high bit of the width is the sign, and the sign is extended to the bits of an `Int` that there are
+    if value >> UInt64(width - 1) != 0 { return Int(truncatingIfNeeded: Int64(bitPattern: value | ~((1 << UInt64(width)) - 1))) }
+    return Int(truncatingIfNeeded: value)
+  }
+
   /// A byte that marks an absolute symbolic reference and an address, which is as many bytes as a pointer
   /// has in the memory that the name is read from, and not as many as one has here.
   mutating func readToken_ABSOLUTE_SYMBOLIC_REFERENCE() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
