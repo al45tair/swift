@@ -11,6 +11,92 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   @inline(__always) private var glValue: _Demangler.Kind { _Demangler.Kind(rawValue: 1) }
   @inline(__always) private var glList: _Demangler.Kind { _Demangler.Kind(rawValue: 2) }
 
+  /// `GENERIC-PARAMETER`, read from its regular expression
+  private mutating func glToken_GENERIC_PARAMETER() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    var p = position
+      if p < inputCount, input[p] == 0x64 {
+        guard p < inputCount, input[p] == 0x64 else { return nil }
+        p += 1
+        if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+          guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+          p += 1
+          while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        }
+        guard p < inputCount, input[p] == 0x5f else { return nil }
+        p += 1
+        if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+          guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+          p += 1
+          while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        }
+        guard p < inputCount, input[p] == 0x5f else { return nil }
+        p += 1
+      } else if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) || input[p] == 0x5f {
+        if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+          guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+          p += 1
+          while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        }
+        guard p < inputCount, input[p] == 0x5f else { return nil }
+        p += 1
+      } else {
+        return nil
+      }
+    let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
+    position = p
+    return entry
+  }
+
+  @inline(__always) private func glIsFirst_GENERIC_PARAMETER() -> Bool {
+    guard position < inputCount else { return false }
+    let b = byte(unchecked: position)
+    return (b >= 48 && b <= 57) || b == 95 || b == 100
+  }
+
+  /// `GENERIC-PARAMETER-COUNTS`, read from its regular expression
+  private mutating func glToken_GENERIC_PARAMETER_COUNTS() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    var p = position
+      if p < inputCount, input[p] == 0x7a {
+        guard p < inputCount, input[p] == 0x7a else { return nil }
+        p += 1
+      } else if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) || input[p] == 0x5f {
+        if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+          guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+          p += 1
+          while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        }
+        guard p < inputCount, input[p] == 0x5f else { return nil }
+        p += 1
+      } else {
+        return nil
+      }
+      while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) || input[p] == 0x5f || input[p] == 0x7a {
+        if p < inputCount, input[p] == 0x7a {
+          guard p < inputCount, input[p] == 0x7a else { return nil }
+          p += 1
+        } else if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) || input[p] == 0x5f {
+          if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+            guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+            p += 1
+            while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+          }
+          guard p < inputCount, input[p] == 0x5f else { return nil }
+          p += 1
+        } else {
+          return nil
+        }
+      }
+    let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
+    position = p
+    return entry
+  }
+
+  @inline(__always) private func glIsFirst_GENERIC_PARAMETER_COUNTS() -> Bool {
+    guard position < inputCount else { return false }
+    let b = byte(unchecked: position)
+    return (b >= 48 && b <= 57) || b == 95 || b == 122
+  }
+
   /// `IDENTIFIER`, read from its regular expression
   private mutating func glToken_IDENTIFIER() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
@@ -22,9 +108,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       var end_text = 0
       start_n = p
       do {
-        guard p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
         p += 1
-        while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       }
       number_n = 0
       exact_n = 0
@@ -37,10 +123,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
       }
       start_text = p
-      guard p < input.count, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
+      guard p < inputCount, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
       p += 1
       let count1 = (number_n - 1)
-      guard count1 >= 0, count1 <= input.count - p else { return nil }
+      guard count1 >= 0, count1 <= inputCount - p else { return nil }
       for i in 0..<count1 {
         let q = p + i
         guard (input[q] >= 0x0 && input[q] <= 0xff) else { return nil }
@@ -53,7 +139,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_IDENTIFIER() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 49 && b <= 57)
   }
@@ -66,11 +152,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       var exact_n: UInt64 = 0
       var overflow_n = false
       var has_n = false
-      if p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) {
+      if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
         start_n = p
-        guard p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+        guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
         p += 1
-        while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
         has_n = true
         number_n = 0
         exact_n = 0
@@ -83,7 +169,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
         }
       }
-      guard p < input.count, input[p] == 0x5f else { return nil }
+      guard p < inputCount, input[p] == 0x5f else { return nil }
       p += 1
       guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
       let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(1)
@@ -95,7 +181,49 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_INDEX() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
+    let b = byte(unchecked: position)
+    return (b >= 48 && b <= 57) || b == 95
+  }
+
+  /// `INDEX-NUMBER`, read from its regular expression
+  private mutating func glToken_INDEX_NUMBER() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    var p = position
+      var start_n = 0
+      var number_n = 0
+      var exact_n: UInt64 = 0
+      var overflow_n = false
+      var has_n = false
+      if p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) {
+        start_n = p
+        guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
+        p += 1
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        has_n = true
+        number_n = 0
+        exact_n = 0
+        overflow_n = false
+        for i in start_n..<p {
+          let digit = Int(input[i] - 0x30)
+          number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+          let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+          let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+          if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+        }
+      }
+      guard p < inputCount, input[p] == 0x5f else { return nil }
+      p += 1
+      guard !overflow_n else { throw _Demangler.DemangleError.unsupported(position: position) }
+      let (offsetValue, offsetOverflow) = exact_n.addingReportingOverflow(2)
+      guard !offsetOverflow else { throw _Demangler.DemangleError.unsupported(position: position) }
+      let value: UInt64 = has_n ? offsetValue : 1
+    let entry = _Demangler.Entry(kind: glValue, text: try decimalNode(value))
+    position = p
+    return entry
+  }
+
+  @inline(__always) private func glIsFirst_INDEX_NUMBER() -> Bool {
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 48 && b <= 57) || b == 95
   }
@@ -103,16 +231,23 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// `NATURAL-ZERO`, read from its regular expression
   private mutating func glToken_NATURAL_ZERO() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-      guard p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) else { return nil }
-      p += 1
-      while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+      if p < inputCount, input[p] == 0x30 {
+        guard p < inputCount, input[p] == 0x30 else { return nil }
+        p += 1
+      } else if p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) {
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        p += 1
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+      } else {
+        return nil
+      }
     let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
     position = p
     return entry
   }
 
   @inline(__always) private func glIsFirst_NATURAL_ZERO() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 48 && b <= 57)
   }
@@ -124,13 +259,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       var number_n = 0
       var exact_n: UInt64 = 0
       var overflow_n = false
-      guard p < input.count, input[p] == 0x50 || input[p] == 0x69 || input[p] == 0x70 else { return nil }
+      guard p < inputCount, input[p] == 0x50 || input[p] == 0x69 || input[p] == 0x70 else { return nil }
       p += 1
       start_n = p
       do {
-        guard p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
         p += 1
-        while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       }
       number_n = 0
       exact_n = 0
@@ -143,7 +278,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
       }
       let count1 = number_n
-      guard count1 >= 0, count1 <= input.count - p else { return nil }
+      guard count1 >= 0, count1 <= inputCount - p else { return nil }
       for i in 0..<count1 {
         let q = p + i
         guard input[q] == 0x61 || (input[q] >= 0x63 && input[q] <= 0x65) || input[q] == 0x67 || (input[q] >= 0x6c && input[q] <= 0x74) || input[q] == 0x78 || input[q] == 0x7a || (input[q] >= 0x80 && input[q] <= 0xff) else { return nil }
@@ -155,7 +290,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_OPERATOR() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return b == 80 || b == 105 || b == 112
   }
@@ -163,7 +298,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// `PASS-ID`, read from its regular expression
   private mutating func glToken_PASS_ID() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-      guard p < input.count else { return nil }
+      guard p < inputCount else { return nil }
       p += 1
     let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
     position = p
@@ -171,7 +306,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_PASS_ID() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 0 && b <= 255)
   }
@@ -185,9 +320,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       var overflow_n = false
       start_n = p
       do {
-        guard p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
         p += 1
-        while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       }
       number_n = 0
       exact_n = 0
@@ -199,10 +334,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
         if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
       }
-      guard p < input.count, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
+      guard p < inputCount, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
       p += 1
       let count1 = (number_n - 1)
-      guard count1 >= 0, count1 <= input.count - p else { return nil }
+      guard count1 >= 0, count1 <= inputCount - p else { return nil }
       for i in 0..<count1 {
         let q = p + i
         guard (input[q] >= 0x0 && input[q] <= 0xff) else { return nil }
@@ -215,7 +350,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_PUNYCODE() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 49 && b <= 57)
   }
@@ -227,13 +362,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       var number_n = 0
       var exact_n: UInt64 = 0
       var overflow_n = false
-      guard p < input.count, input[p] == 0x50 || input[p] == 0x69 || input[p] == 0x70 else { return nil }
+      guard p < inputCount, input[p] == 0x50 || input[p] == 0x69 || input[p] == 0x70 else { return nil }
       p += 1
       start_n = p
       do {
-        guard p < input.count, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
         p += 1
-        while p < input.count, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
       }
       number_n = 0
       exact_n = 0
@@ -245,10 +380,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
         if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
       }
-      guard p < input.count, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
+      guard p < inputCount, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
       p += 1
       let count1 = (number_n - 1)
-      guard count1 >= 0, count1 <= input.count - p else { return nil }
+      guard count1 >= 0, count1 <= inputCount - p else { return nil }
       for i in 0..<count1 {
         let q = p + i
         guard (input[q] >= 0x0 && input[q] <= 0xff) else { return nil }
@@ -261,15 +396,58 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_PUNYCODE_OPERATOR() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return b == 80 || b == 105 || b == 112
+  }
+
+  /// `SPECIALIZATION-NAME`, read from its regular expression
+  private mutating func glToken_SPECIALIZATION_NAME() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    var p = position
+      var start_n = 0
+      var number_n = 0
+      var exact_n: UInt64 = 0
+      var overflow_n = false
+      start_n = p
+      do {
+        guard p < inputCount, (input[p] >= 0x31 && input[p] <= 0x39) else { return nil }
+        p += 1
+        while p < inputCount, (input[p] >= 0x30 && input[p] <= 0x39) { p += 1 }
+      }
+      number_n = 0
+      exact_n = 0
+      overflow_n = false
+      for i in start_n..<p {
+        let digit = Int(input[i] - 0x30)
+        number_n = number_n > ((1 << 62) - 9) / 10 ? 1 << 62 : number_n * 10 + digit
+        let (times, timesOverflow) = exact_n.multipliedReportingOverflow(by: 10)
+        let (sum, sumOverflow) = times.addingReportingOverflow(UInt64(digit))
+        if timesOverflow || sumOverflow { overflow_n = true } else { exact_n = sum }
+      }
+      guard p < inputCount, (input[p] >= 0x0 && input[p] <= 0x2f) || (input[p] >= 0x3a && input[p] <= 0xff) else { return nil }
+      p += 1
+      let count1 = (number_n - 1)
+      guard count1 >= 0, count1 <= inputCount - p else { return nil }
+      for i in 0..<count1 {
+        let q = p + i
+        guard (input[q] >= 0x0 && input[q] <= 0xff) else { return nil }
+      }
+      p += count1
+    let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
+    position = p
+    return entry
+  }
+
+  @inline(__always) private func glIsFirst_SPECIALIZATION_NAME() -> Bool {
+    guard position < inputCount else { return false }
+    let b = byte(unchecked: position)
+    return (b >= 49 && b <= 57)
   }
 
   /// `STRING-ENCODING`, read from its regular expression
   private mutating func glToken_STRING_ENCODING() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-      guard p < input.count, (input[p] >= 0x30 && input[p] <= 0x31) else { return nil }
+      guard p < inputCount, (input[p] >= 0x30 && input[p] <= 0x31) else { return nil }
       p += 1
     let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
     position = p
@@ -277,7 +455,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   }
 
   @inline(__always) private func glIsFirst_STRING_ENCODING() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 48 && b <= 49)
   }
@@ -285,16 +463,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// `UNMANGLED-SUFFIX`, read from its regular expression
   private mutating func glToken_UNMANGLED_SUFFIX() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-      guard p < input.count else { return nil }
+      guard p < inputCount else { return nil }
       p += 1
-      while p < input.count, (input[p] >= 0x0 && input[p] <= 0xff) { p += 1 }
+      while p < inputCount, (input[p] >= 0x0 && input[p] <= 0xff) { p += 1 }
     let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
     position = p
     return entry
   }
 
   @inline(__always) private func glIsFirst_UNMANGLED_SUFFIX() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 0 && b <= 255)
   }
@@ -302,218 +480,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
   /// `UNTIL-UNDERSCORE`, read from its regular expression
   private mutating func glToken_UNTIL_UNDERSCORE() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-      while p < input.count, (input[p] >= 0x0 && input[p] <= 0x5e) || (input[p] >= 0x60 && input[p] <= 0xff) { p += 1 }
+      while p < inputCount, (input[p] >= 0x0 && input[p] <= 0x5e) || (input[p] >= 0x60 && input[p] <= 0xff) { p += 1 }
     let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
     position = p
     return entry
   }
 
   @inline(__always) private func glIsFirst_UNTIL_UNDERSCORE() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     let b = byte(unchecked: position)
     return (b >= 0 && b <= 94) || (b >= 96 && b <= 255)
-  }
-
-  /// `VALUE-WITNESS`, read from its regular expression
-  private mutating func glToken_VALUE_WITNESS() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    var p = position
-      var state = 0
-      var end = -1
-      scan: while true {
-        switch state {
-        case 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36: end = p
-        default: break
-        }
-        guard p < input.count else { break }
-        let next = byte(unchecked: p)
-        switch state {
-        case 0:
-          if next == 0x61 {
-            state = 1
-          } else if next == 0x63 {
-            state = 2
-          } else if next == 0x74 {
-            state = 3
-          } else if next == 0x64 {
-            state = 4
-          } else if next == 0x65 {
-            state = 5
-          } else if next == 0x78 {
-            state = 6
-          } else if next == 0x58 {
-            state = 7
-          } else if next == 0x43 {
-            state = 8
-          } else if next == 0x70 {
-            state = 9
-          } else if next == 0x54 {
-            state = 10
-          } else if next == 0x73 {
-            state = 11
-          } else if next == 0x75 {
-            state = 12
-          } else {
-            break scan
-          }
-        case 1:
-          if next == 0x6c {
-            state = 13
-          } else {
-            break scan
-          }
-        case 2:
-          if next == 0x61 {
-            state = 14
-          } else if next == 0x70 {
-            state = 15
-          } else {
-            break scan
-          }
-        case 3:
-          if next == 0x61 {
-            state = 16
-          } else if next == 0x54 {
-            state = 17
-          } else if next == 0x6b {
-            state = 18
-          } else {
-            break scan
-          }
-        case 4:
-          if next == 0x65 {
-            state = 19
-          } else {
-            break scan
-          }
-        case 5:
-          if next == 0x74 {
-            state = 20
-          } else {
-            break scan
-          }
-        case 6:
-          if next == 0x78 {
-            state = 21
-          } else if next == 0x73 {
-            state = 22
-          } else if next == 0x67 {
-            state = 23
-          } else {
-            break scan
-          }
-        case 7:
-          if next == 0x78 {
-            state = 24
-          } else if next == 0x58 {
-            state = 25
-          } else {
-            break scan
-          }
-        case 8:
-          if next == 0x63 {
-            state = 26
-          } else if next == 0x50 {
-            state = 27
-          } else if next == 0x70 {
-            state = 28
-          } else {
-            break scan
-          }
-        case 9:
-          if next == 0x72 {
-            state = 29
-          } else {
-            break scan
-          }
-        case 10:
-          if next == 0x74 {
-            state = 30
-          } else if next == 0x6b {
-            state = 31
-          } else if next == 0x4b {
-            state = 32
-          } else {
-            break scan
-          }
-        case 11:
-          if next == 0x74 {
-            state = 33
-          } else {
-            break scan
-          }
-        case 12:
-          if next == 0x70 {
-            state = 34
-          } else if next == 0x67 {
-            state = 35
-          } else if next == 0x69 {
-            state = 36
-          } else {
-            break scan
-          }
-        case 13:
-          break scan
-        case 14:
-          break scan
-        case 15:
-          break scan
-        case 16:
-          break scan
-        case 17:
-          break scan
-        case 18:
-          break scan
-        case 19:
-          break scan
-        case 20:
-          break scan
-        case 21:
-          break scan
-        case 22:
-          break scan
-        case 23:
-          break scan
-        case 24:
-          break scan
-        case 25:
-          break scan
-        case 26:
-          break scan
-        case 27:
-          break scan
-        case 28:
-          break scan
-        case 29:
-          break scan
-        case 30:
-          break scan
-        case 31:
-          break scan
-        case 32:
-          break scan
-        case 33:
-          break scan
-        case 34:
-          break scan
-        case 35:
-          break scan
-        case 36:
-          break scan
-        default: break scan
-        }
-        p += 1
-      }
-      guard end >= 0 else { return nil }
-      p = end
-    let entry = _Demangler.Entry(kind: glValue, text: try inputNode(position, p))
-    position = p
-    return entry
-  }
-
-  @inline(__always) private func glIsFirst_VALUE_WITNESS() -> Bool {
-    guard position < input.count else { return false }
-    let b = byte(unchecked: position)
-    return b == 67 || b == 84 || b == 88 || b == 97 || (b >= 99 && b <= 101) || b == 112 || (b >= 115 && b <= 117) || b == 120
   }
 
   /// Reads a whole name, which is `legacy-type-name`, and returns its value.  What is left after it is an error
@@ -523,13 +499,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     depth = 0
     scratchCount = 0
     tableCount = 0
+    tableBase = 0
+    inputEnd = input.count
+    nestingLevel = 0
     try glPushFrame(try glChoose_legacy_type_name())
     var returned: _Demangler.Entry? = nil
     while true {
       if let value = returned {
         returned = nil
         guard depth > 0 else {
-          guard position == input.count else { throw _Demangler.DemangleError.leftOvers(count: input.count - position) }
+          guard position == inputCount else { throw _Demangler.DemangleError.leftOvers(count: inputCount - position) }
           return value
         }
         try collect(value)
@@ -546,13 +525,16 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     depth = 0
     scratchCount = 0
     tableCount = 0
+    tableBase = 0
+    inputEnd = input.count
+    nestingLevel = 0
     try glPushFrame(try glChoose_legacy_name())
     var returned: _Demangler.Entry? = nil
     while true {
       if let value = returned {
         returned = nil
         guard depth > 0 else {
-          guard position == input.count else { throw _Demangler.DemangleError.leftOvers(count: input.count - position) }
+          guard position == inputCount else { throw _Demangler.DemangleError.leftOvers(count: inputCount - position) }
           return value
         }
         try collect(value)
@@ -693,7 +675,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `addressor-kind` that starts here
   private mutating func glChoose_addressor_kind() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
@@ -716,7 +698,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `addressor-kind` is can start here
   private func glStarts_addressor_kind() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x4F:
       return true
@@ -732,7 +714,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `archetype` that starts here
   private mutating func glChoose_archetype() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
@@ -752,7 +734,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `archetype` is can start here
   private func glStarts_archetype() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x51:
       return true
@@ -766,14 +748,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `associated-type-compound` that starts here
   private mutating func glChoose_associated_type_compound() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 7
-      break
-    case 0x64:
+    case 0x30...0x39, 0x5F, 0x64:
       return 7
       break
     case 0x78:
@@ -786,11 +765,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `associated-type-compound` is can start here
   private func glStarts_associated_type_compound() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return true
-    case 0x64:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x78:
       return true
@@ -800,14 +777,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `associated-type-simple` that starts here
   private mutating func glChoose_associated_type_simple() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 8
-      break
-    case 0x64:
+    case 0x30...0x39, 0x5F, 0x64:
       return 8
       break
     case 0x78:
@@ -820,11 +794,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `associated-type-simple` is can start here
   private func glStarts_associated_type_simple() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return true
-    case 0x64:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x78:
       return true
@@ -834,7 +806,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `bound-generic-type` that starts here
   private mutating func glChoose_bound_generic_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
@@ -860,7 +832,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `bound-generic-type` is can start here
   private func glStarts_bound_generic_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -878,7 +850,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `box-field` that starts here
   private mutating func glChoose_box_field() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
@@ -895,7 +867,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `box-field` is can start here
   private func glStarts_box_field() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x69:
       return true
@@ -907,7 +879,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `builtin-type` that starts here
   private mutating func glChoose_builtin_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
@@ -948,7 +920,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `builtin-type` is can start here
   private func glStarts_builtin_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -974,56 +946,90 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `builtin-vector-element` that starts here
+  private mutating func glChoose_builtin_vector_element() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x66:
+      return 22
+      break
+    case 0x69:
+      return 21
+      break
+    case 0x70:
+      return 23
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `builtin-vector-element` is can start here
+  private func glStarts_builtin_vector_element() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x66:
+      return true
+    case 0x69:
+      return true
+    case 0x70:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `class-or-protocol-constraint` that starts here
   private mutating func glChoose_class_or_protocol_constraint() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 23
+      return 26
       break
     case 0x43:
-      return 21
+      return 24
       break
     case 0x45:
-      return 23
+      return 26
       break
     case 0x46:
-      return 23
+      return 26
       break
     case 0x47:
-      return 23
+      return 26
       break
     case 0x49:
-      return 23
+      return 26
       break
     case 0x4F:
-      return 23
+      return 26
       break
     case 0x50:
-      return 23
+      return 26
       break
     case 0x53:
-      return 22
+      return 25
       break
     case 0x56:
-      return 23
+      return 26
       break
     case 0x58:
-      return 23
+      return 26
       break
     case 0x5A:
-      return 23
+      return 26
       break
     case 0x65:
-      return 23
+      return 26
       break
     case 0x73:
-      return 23
+      return 26
       break
     case 0x76:
-      return 23
+      return 26
       break
     default: break
     }
@@ -1032,7 +1038,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `class-or-protocol-constraint` is can start here
   private func glStarts_class_or_protocol_constraint() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1070,22 +1076,22 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `constant-propagation` that starts here
   private mutating func glChoose_constant_propagation() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x66:
-      if matches("fr") { return 24 }
-      if matches("fl") { return 27 }
+      if matches("fr") { return 27 }
+      if matches("fl") { return 30 }
       break
     case 0x67:
-      return 25
+      return 28
       break
     case 0x69:
-      return 26
+      return 29
       break
     case 0x73:
-      if matches("se") { return 28 }
+      if matches("se") { return 31 }
       break
     default: break
     }
@@ -1094,7 +1100,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `constant-propagation` is can start here
   private func glStarts_constant_propagation() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x66:
       if matches("fr") { return true }
@@ -1113,24 +1119,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `constrained-type` that starts here
   private mutating func glChoose_constrained_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 31
+    case 0x30...0x39, 0x5F, 0x64:
+      return 34
       break
     case 0x57:
-      return 30
-      break
-    case 0x64:
-      return 31
+      return 33
       break
     case 0x77:
-      return 29
+      return 32
       break
     case 0x78:
-      return 31
+      return 34
       break
     default: break
     }
@@ -1139,13 +1142,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `constrained-type` is can start here
   private func glStarts_constrained_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x57:
-      return true
-    case 0x64:
       return true
     case 0x77:
       return true
@@ -1157,54 +1158,54 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `context` that starts here
   private mutating func glChoose_context() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 34
+      return 37
       break
     case 0x43:
-      return 34
+      return 37
       break
     case 0x45:
-      return 34
+      return 37
       break
     case 0x46:
-      return 34
+      return 37
       break
     case 0x47:
-      return 34
+      return 37
       break
     case 0x49:
-      return 34
+      return 37
       break
     case 0x4F:
-      return 34
+      return 37
       break
     case 0x50:
-      return 34
+      return 37
       break
     case 0x53:
-      return 32
+      return 35
       break
     case 0x56:
-      return 34
+      return 37
       break
     case 0x58:
-      return 34
+      return 37
       break
     case 0x5A:
-      return 34
+      return 37
       break
     case 0x65:
-      return 34
+      return 37
       break
     case 0x73:
-      return 33
+      return 36
       break
     case 0x76:
-      return 34
+      return 37
       break
     default: break
     }
@@ -1213,7 +1214,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `context` is can start here
   private func glStarts_context() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1251,48 +1252,48 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `context-rest` that starts here
   private mutating func glChoose_context_rest() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 43
+      return 46
       break
     case 0x43:
-      return 42
+      return 45
       break
     case 0x45:
-      return 35
-      break
-    case 0x46:
-      return 39
-      break
-    case 0x47:
-      return 37
-      break
-    case 0x49:
-      return 41
-      break
-    case 0x4F:
-      return 42
-      break
-    case 0x50:
-      return 42
-      break
-    case 0x56:
-      return 42
-      break
-    case 0x58:
-      return 43
-      break
-    case 0x5A:
       return 38
       break
+    case 0x46:
+      return 42
+      break
+    case 0x47:
+      return 40
+      break
+    case 0x49:
+      return 44
+      break
+    case 0x4F:
+      return 45
+      break
+    case 0x50:
+      return 45
+      break
+    case 0x56:
+      return 45
+      break
+    case 0x58:
+      return 46
+      break
+    case 0x5A:
+      return 41
+      break
     case 0x65:
-      return 36
+      return 39
       break
     case 0x76:
-      return 40
+      return 43
       break
     default: break
     }
@@ -1301,7 +1302,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `context-rest` is can start here
   private func glStarts_context_rest() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1335,25 +1336,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `decl-name` that starts here
   private mutating func glChoose_decl_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 46
+      return 49
       break
     case 0x4C:
-      return 44
+      return 47
       break
     case 0x50:
-      return 45
+      return 48
       break
     case 0x58:
-      if matches("Xo") { return 46 }
-      return 46
+      if matches("Xo") { return 49 }
+      return 49
       break
     case 0x6F:
-      return 46
+      return 49
       break
     default: break
     }
@@ -1362,7 +1363,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `decl-name` is can start here
   private func glStarts_decl_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1381,25 +1382,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `dependent-member-name` that starts here
   private mutating func glChoose_dependent_member_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 48
+      return 52
       break
     case 0x50:
-      return 48
+      return 51
       break
     case 0x53:
-      return 47
+      return 50
       break
     case 0x58:
-      if matches("Xo") { return 48 }
-      return 48
+      if matches("Xo") { return 52 }
+      return 52
       break
     case 0x6F:
-      return 48
+      return 52
       break
     default: break
     }
@@ -1408,7 +1409,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `dependent-member-name` is can start here
   private func glStarts_dependent_member_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1427,108 +1428,105 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `dependent-type` that starts here
   private mutating func glChoose_dependent_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 50
+    case 0x30...0x39, 0x5F, 0x64:
+      return 53
       break
     case 0x42:
-      return 51
+      return 54
       break
     case 0x43:
-      return 51
+      return 54
       break
     case 0x44:
-      return 51
+      return 54
       break
     case 0x45:
-      if matches("ERR") { return 51 }
+      if matches("ERR") { return 54 }
       break
     case 0x46:
-      return 51
+      return 54
       break
     case 0x47:
-      return 51
+      return 54
       break
     case 0x4B:
-      return 51
+      return 54
       break
     case 0x4D:
-      return 51
+      return 54
       break
     case 0x4F:
-      return 51
+      return 54
       break
     case 0x50:
-      if matches("PM") { return 51 }
-      return 51
+      if matches("PM") { return 54 }
+      return 54
       break
     case 0x51:
-      if matches("QU") { return 51 }
-      if matches("Qu") { return 51 }
-      return 51
+      if matches("QU") { return 54 }
+      if matches("Qu") { return 54 }
+      return 54
       break
     case 0x52:
-      return 51
+      return 54
       break
     case 0x53:
-      return 51
+      return 54
       break
     case 0x54:
-      return 51
+      return 54
       break
     case 0x56:
-      return 51
+      return 54
       break
     case 0x57:
-      return 51
+      return 54
       break
     case 0x58:
-      if matches("XPM") { return 51 }
-      if matches("XB") { return 51 }
-      if matches("XF") { return 51 }
-      if matches("XM") { return 51 }
-      if matches("XP") { return 51 }
-      if matches("Xb") { return 51 }
-      if matches("Xf") { return 51 }
-      if matches("Xo") { return 51 }
-      if matches("Xu") { return 51 }
-      if matches("Xw") { return 51 }
+      if matches("XPM") { return 54 }
+      if matches("XB") { return 54 }
+      if matches("XF") { return 54 }
+      if matches("XM") { return 54 }
+      if matches("XP") { return 54 }
+      if matches("Xb") { return 54 }
+      if matches("Xf") { return 54 }
+      if matches("Xo") { return 54 }
+      if matches("Xu") { return 54 }
+      if matches("Xw") { return 54 }
       break
     case 0x61:
-      return 51
+      return 54
       break
     case 0x62:
-      return 51
+      return 54
       break
     case 0x63:
-      return 51
-      break
-    case 0x64:
-      return 49
+      return 54
       break
     case 0x66:
-      return 51
+      return 54
       break
     case 0x6B:
-      return 51
+      return 54
       break
     case 0x71:
-      return 51
+      return 54
       break
     case 0x74:
-      return 51
+      return 54
       break
     case 0x75:
-      return 51
+      return 54
       break
     case 0x77:
-      return 51
+      return 54
       break
     case 0x78:
-      return 51
+      return 54
       break
     default: break
     }
@@ -1537,9 +1535,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `dependent-type` is can start here
   private func glStarts_dependent_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x42:
       return true
@@ -1595,8 +1593,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       return true
     case 0x63:
       return true
-    case 0x64:
-      return true
     case 0x66:
       return true
     case 0x6B:
@@ -1617,21 +1613,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `differentiability` that starts here
   private mutating func glChoose_differentiability() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x64:
-      return 54
+      return 57
       break
     case 0x66:
-      return 52
-      break
-    case 0x6C:
       return 55
       break
+    case 0x6C:
+      return 58
+      break
     case 0x72:
-      return 53
+      return 56
       break
     default: break
     }
@@ -1640,7 +1636,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `differentiability` is can start here
   private func glStarts_differentiability() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x64:
       return true
@@ -1654,70 +1650,41 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `directness` that starts here
-  private mutating func glChoose_directness() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x64:
-      return 56
-      break
-    case 0x69:
-      return 57
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `directness` is can start here
-  private func glStarts_directness() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x64:
-      return true
-    case 0x69:
-      return true
-    default: return false
-    }
-  }
-
   /// The production of `entity` that starts here
   private mutating func glChoose_entity() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 59
+      return 60
       break
     case 0x46:
-      return 59
+      return 60
       break
     case 0x49:
-      return 59
+      return 60
       break
     case 0x4F:
-      return 59
+      return 60
       break
     case 0x50:
-      return 59
+      return 60
       break
     case 0x53:
-      return 59
+      return 60
       break
     case 0x56:
-      return 59
+      return 60
       break
     case 0x5A:
-      return 58
+      return 59
       break
     case 0x69:
-      return 59
+      return 60
       break
     case 0x76:
-      return 59
+      return 60
       break
     default: break
     }
@@ -1726,7 +1693,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `entity` is can start here
   private func glStarts_entity() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -1754,33 +1721,33 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `entity-kind` that starts here
   private mutating func glChoose_entity_kind() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 64
+      return 62
       break
     case 0x46:
-      return 60
+      return 61
       break
     case 0x49:
-      return 63
+      return 61
       break
     case 0x4F:
-      return 64
+      return 62
       break
     case 0x50:
-      return 64
+      return 62
       break
     case 0x53:
-      return 64
+      return 62
       break
     case 0x56:
-      return 64
+      return 62
       break
     case 0x69:
-      return 62
+      return 61
       break
     case 0x76:
       return 61
@@ -1792,7 +1759,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `entity-kind` is can start here
   private func glStarts_entity_kind() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -1816,14 +1783,86 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `fn-async` that starts here
+  private mutating func glChoose_fn_async() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x5A:
+      return 63
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `fn-async` is can start here
+  private func glStarts_fn_async() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x5A:
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `fn-sendable` that starts here
+  private mutating func glChoose_fn_sendable() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x79:
+      return 64
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `fn-sendable` is can start here
+  private func glStarts_fn_sendable() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x79:
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `fn-throws` that starts here
+  private mutating func glChoose_fn_throws() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x7A:
+      return 65
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `fn-throws` is can start here
+  private func glStarts_fn_throws() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x7A:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `function-entity` that starts here
   private mutating func glChoose_function_entity() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x46:
-      return 65
+      return 66
       break
     default: break
     }
@@ -1832,7 +1871,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `function-entity` is can start here
   private func glStarts_function_entity() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x46:
       return true
@@ -1842,82 +1881,82 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `function-name` that starts here
   private mutating func glChoose_function_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 68
+      return 69
       break
     case 0x43:
-      return 66
+      return 67
       break
     case 0x44:
-      return 66
+      return 67
       break
     case 0x45:
-      return 66
+      return 67
       break
     case 0x47:
-      return 67
+      return 68
       break
     case 0x4C:
-      return 68
+      return 69
       break
     case 0x4D:
-      return 67
+      return 68
       break
     case 0x50:
-      return 68
+      return 69
       break
     case 0x55:
-      return 66
+      return 67
       break
     case 0x57:
-      return 67
+      return 68
       break
     case 0x58:
-      if matches("Xo") { return 68 }
-      return 68
+      if matches("Xo") { return 69 }
+      return 69
       break
     case 0x5A:
-      return 66
+      return 67
       break
     case 0x61:
-      return 67
-      break
-    case 0x63:
-      return 66
-      break
-    case 0x64:
-      return 66
-      break
-    case 0x65:
-      return 66
-      break
-    case 0x67:
-      return 67
-      break
-    case 0x6C:
-      return 67
-      break
-    case 0x6D:
-      return 67
-      break
-    case 0x6F:
       return 68
       break
-    case 0x72:
+    case 0x63:
       return 67
+      break
+    case 0x64:
+      return 67
+      break
+    case 0x65:
+      return 67
+      break
+    case 0x67:
+      return 68
+      break
+    case 0x6C:
+      return 68
+      break
+    case 0x6D:
+      return 68
+      break
+    case 0x6F:
+      return 69
+      break
+    case 0x72:
+      return 68
       break
     case 0x73:
-      return 67
+      return 68
       break
     case 0x75:
-      return 66
+      return 67
       break
     case 0x77:
-      return 67
+      return 68
       break
     default: break
     }
@@ -1926,7 +1965,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `function-name` is can start here
   private func glStarts_function_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -1983,37 +2022,48 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `function-signature-param` that starts here
   private mutating func glChoose_function_signature_param() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x63:
-      if matches("cp") { return 70 }
-      if matches("cl") { return 71 }
+      if matches("cp") { return 71 }
+      if matches("cl") { return 72 }
       break
     case 0x64:
-      return 75
+      if matches("dgos_") { return 90 }
+      if matches("dgo_") { return 86 }
+      if matches("dgs_") { return 87 }
+      if matches("dos_") { return 88 }
+      if matches("dg_") { return 80 }
+      if matches("do_") { return 81 }
+      if matches("ds_") { return 82 }
+      if matches("d_") { return 76 }
       break
     case 0x67:
-      return 76
+      if matches("gos_") { return 89 }
+      if matches("go_") { return 83 }
+      if matches("gs_") { return 84 }
+      if matches("g_") { return 77 }
       break
     case 0x69:
-      if matches("i_") { return 72 }
+      if matches("i_") { return 73 }
       break
     case 0x6B:
-      if matches("k_") { return 73 }
+      if matches("k_") { return 74 }
       break
     case 0x6E:
-      if matches("n_") { return 69 }
+      if matches("n_") { return 70 }
       break
     case 0x6F:
-      return 77
+      if matches("os_") { return 85 }
+      if matches("o_") { return 78 }
       break
     case 0x72:
-      if matches("r_") { return 74 }
+      if matches("r_") { return 75 }
       break
     case 0x73:
-      return 78
+      if matches("s_") { return 79 }
       break
     default: break
     }
@@ -2022,16 +2072,28 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `function-signature-param` is can start here
   private func glStarts_function_signature_param() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x63:
       if matches("cp") { return true }
       if matches("cl") { return true }
       return false
     case 0x64:
-      return true
+      if matches("dgos_") { return true }
+      if matches("dgo_") { return true }
+      if matches("dgs_") { return true }
+      if matches("dos_") { return true }
+      if matches("dg_") { return true }
+      if matches("do_") { return true }
+      if matches("ds_") { return true }
+      if matches("d_") { return true }
+      return false
     case 0x67:
-      return true
+      if matches("gos_") { return true }
+      if matches("go_") { return true }
+      if matches("gs_") { return true }
+      if matches("g_") { return true }
+      return false
     case 0x69:
       if matches("i_") { return true }
       return false
@@ -2042,126 +2104,129 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       if matches("n_") { return true }
       return false
     case 0x6F:
-      return true
+      if matches("os_") { return true }
+      if matches("o_") { return true }
+      return false
     case 0x72:
       if matches("r_") { return true }
       return false
     case 0x73:
-      return true
+      if matches("s_") { return true }
+      return false
     default: return false
     }
   }
 
   /// The production of `function-type` that starts here
   private mutating func glChoose_function_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 79
+      return 91
       break
     case 0x43:
-      return 79
+      return 91
       break
     case 0x44:
-      return 79
+      return 91
       break
     case 0x45:
-      if matches("ERR") { return 79 }
+      if matches("ERR") { return 91 }
       break
     case 0x46:
-      return 79
+      return 91
       break
     case 0x47:
-      return 79
+      return 91
       break
     case 0x4B:
-      return 79
+      return 91
       break
     case 0x4D:
-      return 79
+      return 91
       break
     case 0x4F:
-      return 79
+      return 91
       break
     case 0x50:
-      if matches("PM") { return 79 }
-      return 79
+      if matches("PM") { return 91 }
+      return 91
       break
     case 0x51:
-      if matches("QU") { return 79 }
-      if matches("Qu") { return 79 }
-      return 79
+      if matches("QU") { return 91 }
+      if matches("Qu") { return 91 }
+      return 91
       break
     case 0x52:
-      return 79
+      return 91
       break
     case 0x53:
-      return 79
+      return 91
       break
     case 0x54:
-      return 79
+      return 91
       break
     case 0x56:
-      return 79
+      return 91
       break
     case 0x57:
-      return 79
+      return 91
       break
     case 0x58:
-      if matches("XPM") { return 79 }
-      if matches("XB") { return 79 }
-      if matches("XF") { return 79 }
-      if matches("XM") { return 79 }
-      if matches("XP") { return 79 }
-      if matches("Xb") { return 79 }
-      if matches("Xf") { return 79 }
-      if matches("Xo") { return 79 }
-      if matches("Xu") { return 79 }
-      if matches("Xw") { return 79 }
+      if matches("XPM") { return 91 }
+      if matches("XB") { return 91 }
+      if matches("XF") { return 91 }
+      if matches("XM") { return 91 }
+      if matches("XP") { return 91 }
+      if matches("Xb") { return 91 }
+      if matches("Xf") { return 91 }
+      if matches("Xo") { return 91 }
+      if matches("Xu") { return 91 }
+      if matches("Xw") { return 91 }
       break
     case 0x59:
-      return 79
+      return 91
       break
     case 0x5A:
-      return 79
+      return 91
       break
     case 0x61:
-      return 79
+      return 91
       break
     case 0x62:
-      return 79
+      return 91
       break
     case 0x63:
-      return 79
+      return 91
       break
     case 0x66:
-      return 79
+      return 91
       break
     case 0x6B:
-      return 79
+      return 91
       break
     case 0x71:
-      return 79
+      return 91
       break
     case 0x74:
-      return 79
+      return 91
       break
     case 0x75:
-      return 79
+      return 91
       break
     case 0x77:
-      return 79
+      return 91
       break
     case 0x78:
-      return 79
+      return 91
       break
     case 0x79:
-      return 79
+      return 91
       break
     case 0x7A:
-      return 79
+      return 91
       break
     default: break
     }
@@ -2170,7 +2235,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `function-type` is can start here
   private func glStarts_function_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -2252,49 +2317,17 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `generic-parameter-count` that starts here
-  private mutating func glChoose_generic_parameter_count() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 81
-      break
-    case 0x7A:
-      return 80
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `generic-parameter-count` is can start here
-  private func glStarts_generic_parameter_count() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return true
-    case 0x7A:
-      return true
-    default: return false
-    }
-  }
-
   /// The production of `generic-parameter-index` that starts here
   private mutating func glChoose_generic_parameter_index() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 84
-      break
-    case 0x64:
-      return 82
+    case 0x30...0x39, 0x5F, 0x64:
+      return 93
       break
     case 0x78:
-      return 83
+      return 92
       break
     default: break
     }
@@ -2303,11 +2336,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `generic-parameter-index` is can start here
   private func glStarts_generic_parameter_index() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return true
-    case 0x64:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x78:
       return true
@@ -2317,24 +2348,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `generic-requirement` that starts here
   private mutating func glChoose_generic_requirement() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 85
+    case 0x30...0x39, 0x5F, 0x64:
+      return 94
       break
     case 0x57:
-      return 85
-      break
-    case 0x64:
-      return 85
+      return 94
       break
     case 0x77:
-      return 85
+      return 94
       break
     case 0x78:
-      return 85
+      return 94
       break
     default: break
     }
@@ -2343,13 +2371,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `generic-requirement` is can start here
   private func glStarts_generic_requirement() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
+    case 0x30...0x39, 0x5F, 0x64:
       return true
     case 0x57:
-      return true
-    case 0x64:
       return true
     case 0x77:
       return true
@@ -2361,21 +2387,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `generic-signature` that starts here
   private mutating func glChoose_generic_signature() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
-      return 86
+    case 0x30...0x39, 0x5F, 0x7A:
+      return 95
       break
     case 0x52:
-      return 86
+      return 96
       break
     case 0x72:
-      return 86
-      break
-    case 0x7A:
-      return 86
+      return 96
       break
     default: break
     }
@@ -2384,15 +2407,42 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `generic-signature` is can start here
   private func glStarts_generic_signature() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x30...0x39, 0x5F:
+    case 0x30...0x39, 0x5F, 0x7A:
       return true
     case 0x52:
       return true
     case 0x72:
       return true
-    case 0x7A:
+    default: return false
+    }
+  }
+
+  /// The production of `generic-signature-end` that starts here
+  private mutating func glChoose_generic_signature_end() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x52:
+      return 98
+      break
+    case 0x72:
+      return 97
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `generic-signature-end` is can start here
+  private func glStarts_generic_signature_end() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x52:
+      return true
+    case 0x72:
       return true
     default: return false
     }
@@ -2400,102 +2450,102 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `generic-specialization-param` that starts here
   private mutating func glChoose_generic_specialization_param() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 87
+      return 99
       break
     case 0x43:
-      return 87
+      return 99
       break
     case 0x44:
-      return 87
+      return 99
       break
     case 0x45:
-      if matches("ERR") { return 87 }
+      if matches("ERR") { return 99 }
       break
     case 0x46:
-      return 87
+      return 99
       break
     case 0x47:
-      return 87
+      return 99
       break
     case 0x4B:
-      return 87
+      return 99
       break
     case 0x4D:
-      return 87
+      return 99
       break
     case 0x4F:
-      return 87
+      return 99
       break
     case 0x50:
-      if matches("PM") { return 87 }
-      return 87
+      if matches("PM") { return 99 }
+      return 99
       break
     case 0x51:
-      if matches("QU") { return 87 }
-      if matches("Qu") { return 87 }
-      return 87
+      if matches("QU") { return 99 }
+      if matches("Qu") { return 99 }
+      return 99
       break
     case 0x52:
-      return 87
+      return 99
       break
     case 0x53:
-      return 87
+      return 99
       break
     case 0x54:
-      return 87
+      return 99
       break
     case 0x56:
-      return 87
+      return 99
       break
     case 0x57:
-      return 87
+      return 99
       break
     case 0x58:
-      if matches("XPM") { return 87 }
-      if matches("XB") { return 87 }
-      if matches("XF") { return 87 }
-      if matches("XM") { return 87 }
-      if matches("XP") { return 87 }
-      if matches("Xb") { return 87 }
-      if matches("Xf") { return 87 }
-      if matches("Xo") { return 87 }
-      if matches("Xu") { return 87 }
-      if matches("Xw") { return 87 }
+      if matches("XPM") { return 99 }
+      if matches("XB") { return 99 }
+      if matches("XF") { return 99 }
+      if matches("XM") { return 99 }
+      if matches("XP") { return 99 }
+      if matches("Xb") { return 99 }
+      if matches("Xf") { return 99 }
+      if matches("Xo") { return 99 }
+      if matches("Xu") { return 99 }
+      if matches("Xw") { return 99 }
       break
     case 0x61:
-      return 87
+      return 99
       break
     case 0x62:
-      return 87
+      return 99
       break
     case 0x63:
-      return 87
+      return 99
       break
     case 0x66:
-      return 87
+      return 99
       break
     case 0x6B:
-      return 87
+      return 99
       break
     case 0x71:
-      return 87
+      return 99
       break
     case 0x74:
-      return 87
+      return 99
       break
     case 0x75:
-      return 87
+      return 99
       break
     case 0x77:
-      return 87
+      return 99
       break
     case 0x78:
-      return 87
+      return 99
       break
     default: break
     }
@@ -2504,7 +2554,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `generic-specialization-param` is can start here
   private func glStarts_generic_specialization_param() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -2580,19 +2630,19 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `identifier` that starts here
   private mutating func glChoose_identifier() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 88
+      return 100
       break
     case 0x58:
-      if matches("Xo") { return 91 }
-      return 89
+      if matches("Xo") { return 103 }
+      return 101
       break
     case 0x6F:
-      return 90
+      return 102
       break
     default: break
     }
@@ -2601,7 +2651,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `identifier` is can start here
   private func glStarts_identifier() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -2614,45 +2664,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `impl-c-convention` that starts here
-  private mutating func glChoose_impl_c_convention() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+  /// The production of `impl-async` that starts here
+  private mutating func glChoose_impl_async() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
-    case 0x4F:
-      return 95
-      break
-    case 0x62:
-      return 92
-      break
-    case 0x63:
-      return 93
-      break
-    case 0x6D:
-      return 94
-      break
-    case 0x77:
-      return 96
+    case 0x48:
+      return 104
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `impl-c-convention` is can start here
-  private func glStarts_impl_c_convention() -> Bool {
-    guard position < input.count else { return false }
+  /// Whether something that `impl-async` is can start here
+  private func glStarts_impl_async() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
-    case 0x4F:
-      return true
-    case 0x62:
-      return true
-    case 0x63:
-      return true
-    case 0x6D:
-      return true
-    case 0x77:
+    case 0x48:
       return true
     default: return false
     }
@@ -2660,21 +2690,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `impl-callee-convention` that starts here
   private mutating func glChoose_impl_callee_convention() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x64:
-      return 98
+      return 106
       break
     case 0x67:
-      return 99
+      return 107
       break
     case 0x6F:
-      return 100
+      return 108
       break
     case 0x74:
-      return 97
+      return 105
       break
     default: break
     }
@@ -2683,7 +2713,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `impl-callee-convention` is can start here
   private func glStarts_impl_callee_convention() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x64:
       return true
@@ -2697,23 +2727,56 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `impl-function-convention` that starts here
+  private mutating func glChoose_impl_function_convention() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x43:
+      if matches("Cb") { return 109 }
+      if matches("Cc") { return 110 }
+      if matches("Cm") { return 111 }
+      if matches("CO") { return 112 }
+      if matches("Cw") { return 113 }
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `impl-function-convention` is can start here
+  private func glStarts_impl_function_convention() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x43:
+      if matches("Cb") { return true }
+      if matches("Cc") { return true }
+      if matches("Cm") { return true }
+      if matches("CO") { return true }
+      if matches("Cw") { return true }
+      return false
+    default: return false
+    }
+  }
+
   /// The production of `impl-function-type` that starts here
   private mutating func glChoose_impl_function_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x64:
-      return 101
+      return 114
       break
     case 0x67:
-      return 101
+      return 114
       break
     case 0x6F:
-      return 101
+      return 114
       break
     case 0x74:
-      return 101
+      return 114
       break
     default: break
     }
@@ -2722,7 +2785,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `impl-function-type` is can start here
   private func glStarts_impl_function_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x64:
       return true
@@ -2736,29 +2799,58 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `impl-generics` that starts here
+  private mutating func glChoose_impl_generics() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x47:
+      return 115
+      break
+    case 0x67:
+      return 116
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `impl-generics` is can start here
+  private func glStarts_impl_generics() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x47:
+      return true
+    case 0x67:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `impl-parameter` that starts here
   private mutating func glChoose_impl_parameter() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x64:
-      return 102
+      return 117
       break
     case 0x65:
-      return 102
+      return 117
       break
     case 0x67:
-      return 102
+      return 117
       break
     case 0x69:
-      return 102
+      return 117
       break
     case 0x6C:
-      return 102
+      return 117
       break
     case 0x6F:
-      return 102
+      return 117
       break
     default: break
     }
@@ -2767,7 +2859,56 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `impl-parameter` is can start here
   private func glStarts_impl_parameter() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x64:
+      return true
+    case 0x65:
+      return true
+    case 0x67:
+      return true
+    case 0x69:
+      return true
+    case 0x6C:
+      return true
+    case 0x6F:
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `impl-parameter-convention` that starts here
+  private mutating func glChoose_impl_parameter_convention() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x64:
+      return 118
+      break
+    case 0x65:
+      return 120
+      break
+    case 0x67:
+      return 119
+      break
+    case 0x69:
+      return 121
+      break
+    case 0x6C:
+      return 122
+      break
+    case 0x6F:
+      return 123
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `impl-parameter-convention` is can start here
+  private func glStarts_impl_parameter_convention() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x64:
       return true
@@ -2787,27 +2928,27 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `impl-result` that starts here
   private mutating func glChoose_impl_result() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x44:
-      return 103
+      return 124
       break
     case 0x61:
-      return 103
+      return 124
       break
     case 0x64:
-      return 103
+      return 124
       break
     case 0x69:
-      return 103
+      return 124
       break
     case 0x6F:
-      return 103
+      return 124
       break
     case 0x7A:
-      return 103
+      return 125
       break
     default: break
     }
@@ -2816,7 +2957,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `impl-result` is can start here
   private func glStarts_impl_result() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x44:
       return true
@@ -2834,14 +2975,82 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `impl-result-convention` that starts here
+  private mutating func glChoose_impl_result_convention() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x44:
+      return 128
+      break
+    case 0x61:
+      return 126
+      break
+    case 0x64:
+      return 127
+      break
+    case 0x69:
+      return 129
+      break
+    case 0x6F:
+      return 130
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `impl-result-convention` is can start here
+  private func glStarts_impl_result_convention() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x44:
+      return true
+    case 0x61:
+      return true
+    case 0x64:
+      return true
+    case 0x69:
+      return true
+    case 0x6F:
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `impl-sendable` that starts here
+  private mutating func glChoose_impl_sendable() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x68:
+      return 131
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `impl-sendable` is can start here
+  private func glStarts_impl_sendable() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x68:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `initializer-entity` that starts here
   private mutating func glChoose_initializer_entity() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x49:
-      return 104
+      return 132
       break
     default: break
     }
@@ -2850,7 +3059,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `initializer-entity` is can start here
   private func glStarts_initializer_entity() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x49:
       return true
@@ -2860,72 +3069,72 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `initializer-name` that starts here
   private mutating func glChoose_initializer_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x41:
-      return 107
+      return 135
       break
     case 0x43:
-      return 105
+      return 133
       break
     case 0x44:
-      return 105
+      return 133
       break
     case 0x45:
-      return 105
+      return 133
       break
     case 0x47:
-      return 106
+      return 134
       break
     case 0x4D:
-      return 106
+      return 134
       break
     case 0x55:
-      return 105
+      return 133
       break
     case 0x57:
-      return 106
+      return 134
       break
     case 0x5A:
-      return 105
+      return 133
       break
     case 0x61:
-      return 106
+      return 134
       break
     case 0x63:
-      return 105
+      return 133
       break
     case 0x64:
-      return 105
+      return 133
       break
     case 0x65:
-      return 105
+      return 133
       break
     case 0x67:
-      return 106
+      return 134
       break
     case 0x69:
-      return 108
+      return 136
       break
     case 0x6C:
-      return 106
+      return 134
       break
     case 0x6D:
-      return 106
+      return 134
       break
     case 0x72:
-      return 106
+      return 134
       break
     case 0x73:
-      return 106
+      return 134
       break
     case 0x75:
-      return 105
+      return 133
       break
     case 0x77:
-      return 106
+      return 134
       break
     default: break
     }
@@ -2934,7 +3143,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `initializer-name` is can start here
   private func glStarts_initializer_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x41:
       return true
@@ -2984,39 +3193,39 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `layout-constraint` that starts here
   private mutating func glChoose_layout_constraint() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 113
+      return 141
       break
     case 0x45:
-      return 114
+      return 142
       break
     case 0x4D:
-      return 116
+      return 144
       break
     case 0x4E:
-      return 111
+      return 139
       break
     case 0x52:
-      return 110
+      return 138
       break
     case 0x53:
-      return 118
+      return 146
       break
     case 0x54:
-      return 112
+      return 140
       break
     case 0x55:
-      return 109
+      return 137
       break
     case 0x65:
-      return 115
+      return 143
       break
     case 0x6D:
-      return 117
+      return 145
       break
     default: break
     }
@@ -3025,7 +3234,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `layout-constraint` is can start here
   private func glStarts_layout_constraint() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -3053,73 +3262,98 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `legacy-global` that starts here
   private mutating func glChoose_legacy_global() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 143
+      return 196
       break
     case 0x46:
-      return 143
+      return 196
       break
     case 0x49:
-      return 143
+      return 196
       break
     case 0x4D:
-      if matches("MP") { return 119 }
-      if matches("Ma") { return 120 }
-      if matches("ML") { return 121 }
-      if matches("Mm") { return 122 }
-      if matches("Mn") { return 123 }
-      if matches("Mf") { return 124 }
-      if matches("Mp") { return 125 }
-      return 126
+      if matches("MP") { return 147 }
+      if matches("Ma") { return 148 }
+      if matches("ML") { return 149 }
+      if matches("Mm") { return 150 }
+      if matches("Mn") { return 151 }
+      if matches("Mf") { return 152 }
+      if matches("Mp") { return 153 }
+      return 154
       break
     case 0x4F:
-      return 143
+      return 196
       break
     case 0x50:
-      if matches("PA") { return 127 }
-      return 143
+      if matches("PAo") { return 155 }
+      if matches("PA") { return 156 }
+      return 196
       break
     case 0x53:
-      return 143
+      return 196
       break
     case 0x54:
-      if matches("TR") { return 140 }
-      if matches("Tr") { return 141 }
-      if matches("TW") { return 142 }
+      if matches("TR") { return 193 }
+      if matches("Tr") { return 194 }
+      if matches("TW") { return 195 }
       break
     case 0x56:
-      return 143
+      return 196
       break
     case 0x57:
-      if matches("WV") { return 130 }
-      if matches("Wv") { return 131 }
-      if matches("WP") { return 132 }
-      if matches("WG") { return 133 }
-      if matches("WI") { return 134 }
-      if matches("Wl") { return 135 }
-      if matches("WL") { return 136 }
-      if matches("Wa") { return 137 }
-      if matches("Wt") { return 138 }
-      if matches("WT") { return 139 }
+      if matches("Wvd") { return 183 }
+      if matches("Wvi") { return 184 }
+      if matches("WV") { return 182 }
+      if matches("WP") { return 185 }
+      if matches("WG") { return 186 }
+      if matches("WI") { return 187 }
+      if matches("Wl") { return 188 }
+      if matches("WL") { return 189 }
+      if matches("Wa") { return 190 }
+      if matches("Wt") { return 191 }
+      if matches("WT") { return 192 }
       break
     case 0x5A:
-      return 143
+      return 196
       break
     case 0x69:
-      return 143
+      return 196
       break
     case 0x74:
-      return 128
+      return 157
       break
     case 0x76:
-      return 143
+      return 196
       break
     case 0x77:
-      return 129
+      if matches("wal") { return 158 }
+      if matches("wca") { return 159 }
+      if matches("wta") { return 160 }
+      if matches("wde") { return 161 }
+      if matches("wxx") { return 162 }
+      if matches("wXX") { return 163 }
+      if matches("wXx") { return 164 }
+      if matches("wCP") { return 165 }
+      if matches("wCp") { return 166 }
+      if matches("wcp") { return 167 }
+      if matches("wTk") { return 168 }
+      if matches("wtk") { return 169 }
+      if matches("wpr") { return 170 }
+      if matches("wTK") { return 171 }
+      if matches("wCc") { return 172 }
+      if matches("wTt") { return 173 }
+      if matches("wtT") { return 174 }
+      if matches("wxs") { return 175 }
+      if matches("wxg") { return 176 }
+      if matches("wug") { return 177 }
+      if matches("wup") { return 178 }
+      if matches("wui") { return 179 }
+      if matches("wet") { return 180 }
+      if matches("wst") { return 181 }
       break
     default: break
     }
@@ -3128,7 +3362,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `legacy-global` is can start here
   private func glStarts_legacy_global() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -3148,6 +3382,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 0x4F:
       return true
     case 0x50:
+      if matches("PAo") { return true }
       if matches("PA") { return true }
       return true
     case 0x53:
@@ -3160,8 +3395,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 0x56:
       return true
     case 0x57:
+      if matches("Wvd") { return true }
+      if matches("Wvi") { return true }
       if matches("WV") { return true }
-      if matches("Wv") { return true }
       if matches("WP") { return true }
       if matches("WG") { return true }
       if matches("WI") { return true }
@@ -3180,25 +3416,49 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 0x76:
       return true
     case 0x77:
-      return true
+      if matches("wal") { return true }
+      if matches("wca") { return true }
+      if matches("wta") { return true }
+      if matches("wde") { return true }
+      if matches("wxx") { return true }
+      if matches("wXX") { return true }
+      if matches("wXx") { return true }
+      if matches("wCP") { return true }
+      if matches("wCp") { return true }
+      if matches("wcp") { return true }
+      if matches("wTk") { return true }
+      if matches("wtk") { return true }
+      if matches("wpr") { return true }
+      if matches("wTK") { return true }
+      if matches("wCc") { return true }
+      if matches("wTt") { return true }
+      if matches("wtT") { return true }
+      if matches("wxs") { return true }
+      if matches("wxg") { return true }
+      if matches("wug") { return true }
+      if matches("wup") { return true }
+      if matches("wui") { return true }
+      if matches("wet") { return true }
+      if matches("wst") { return true }
+      return false
     default: return false
     }
   }
 
   /// The production of `legacy-name` that starts here
   private mutating func glChoose_legacy_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x5F:
-      if matches("_TTo") { return 145 }
-      if matches("_TTO") { return 146 }
-      if matches("_TTD") { return 147 }
-      if matches("_TTd") { return 148 }
-      if matches("_TTV") { return 149 }
-      if matches("_TTS") { return 150 }
-      if matches("_T") { return 144 }
+      if matches("_TTo") { return 198 }
+      if matches("_TTO") { return 199 }
+      if matches("_TTD") { return 200 }
+      if matches("_TTd") { return 201 }
+      if matches("_TTV") { return 202 }
+      if matches("_TTS") { return 203 }
+      if matches("_T") { return 197 }
       break
     default: break
     }
@@ -3207,7 +3467,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `legacy-name` is can start here
   private func glStarts_legacy_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x5F:
       if matches("_TTo") { return true }
@@ -3224,12 +3484,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `legacy-type-name` that starts here
   private mutating func glChoose_legacy_type_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x5F:
-      if matches("_Tt") { return 151 }
+      if matches("_Tt") { return 204 }
       break
     default: break
     }
@@ -3238,7 +3498,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `legacy-type-name` is can start here
   private func glStarts_legacy_type_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x5F:
       if matches("_Tt") { return true }
@@ -3249,18 +3509,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `metatype-representation` that starts here
   private mutating func glChoose_metatype_representation() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x54:
-      return 153
+      return 206
       break
     case 0x6F:
-      return 154
+      return 207
       break
     case 0x74:
-      return 152
+      return 205
       break
     default: break
     }
@@ -3269,7 +3529,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `metatype-representation` is can start here
   private func glStarts_metatype_representation() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x54:
       return true
@@ -3283,21 +3543,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `module` that starts here
   private mutating func glChoose_module() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 157
+      return 210
       break
     case 0x53:
-      return 156
+      return 209
       break
     case 0x58:
-      return 157
+      return 210
       break
     case 0x73:
-      return 155
+      return 208
       break
     default: break
     }
@@ -3306,7 +3566,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `module` is can start here
   private func glStarts_module() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -3322,15 +3582,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `module-name` that starts here
   private mutating func glChoose_module_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 158
+      return 211
       break
     case 0x58:
-      return 159
+      return 212
       break
     default: break
     }
@@ -3339,7 +3599,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `module-name` is can start here
   private func glStarts_module_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -3351,24 +3611,24 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `nominal-type` that starts here
   private mutating func glChoose_nominal_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 161
+      return 214
       break
     case 0x4F:
-      return 161
+      return 214
       break
     case 0x50:
-      return 161
+      return 214
       break
     case 0x53:
-      return 160
+      return 213
       break
     case 0x56:
-      return 161
+      return 214
       break
     default: break
     }
@@ -3377,7 +3637,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `nominal-type` is can start here
   private func glStarts_nominal_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -3395,21 +3655,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `nominal-type-declaration` that starts here
   private mutating func glChoose_nominal_type_declaration() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 162
+      return 215
       break
     case 0x4F:
-      return 162
+      return 215
       break
     case 0x50:
-      return 163
+      return 216
       break
     case 0x56:
-      return 162
+      return 215
       break
     default: break
     }
@@ -3418,7 +3678,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `nominal-type-declaration` is can start here
   private func glStarts_nominal_type_declaration() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -3432,104 +3692,129 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `partial-apply-target` that starts here
+  private mutating func glChoose_partial_apply_target() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x5F:
+      if matches("__T") { return 217 }
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `partial-apply-target` is can start here
+  private func glStarts_partial_apply_target() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x5F:
+      if matches("__T") { return true }
+      return false
+    default: return false
+    }
+  }
+
   /// The production of `protocol-conformance` that starts here
   private mutating func glChoose_protocol_conformance() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 164
+      return 218
       break
     case 0x43:
-      return 164
+      return 218
       break
     case 0x44:
-      return 164
+      return 218
       break
     case 0x45:
-      if matches("ERR") { return 164 }
+      if matches("ERR") { return 218 }
       break
     case 0x46:
-      return 164
+      return 218
       break
     case 0x47:
-      return 164
+      return 218
       break
     case 0x4B:
-      return 164
+      return 218
       break
     case 0x4D:
-      return 164
+      return 218
       break
     case 0x4F:
-      return 164
+      return 218
       break
     case 0x50:
-      if matches("PM") { return 164 }
-      return 164
+      if matches("PM") { return 218 }
+      return 218
       break
     case 0x51:
-      if matches("QU") { return 164 }
-      if matches("Qu") { return 164 }
-      return 164
+      if matches("QU") { return 218 }
+      if matches("Qu") { return 218 }
+      return 218
       break
     case 0x52:
-      return 164
+      return 218
       break
     case 0x53:
-      return 164
+      return 218
       break
     case 0x54:
-      return 164
+      return 218
       break
     case 0x56:
-      return 164
+      return 218
       break
     case 0x57:
-      return 164
+      return 218
       break
     case 0x58:
-      if matches("XPM") { return 164 }
-      if matches("XB") { return 164 }
-      if matches("XF") { return 164 }
-      if matches("XM") { return 164 }
-      if matches("XP") { return 164 }
-      if matches("Xb") { return 164 }
-      if matches("Xf") { return 164 }
-      if matches("Xo") { return 164 }
-      if matches("Xu") { return 164 }
-      if matches("Xw") { return 164 }
+      if matches("XPM") { return 218 }
+      if matches("XB") { return 218 }
+      if matches("XF") { return 218 }
+      if matches("XM") { return 218 }
+      if matches("XP") { return 218 }
+      if matches("Xb") { return 218 }
+      if matches("Xf") { return 218 }
+      if matches("Xo") { return 218 }
+      if matches("Xu") { return 218 }
+      if matches("Xw") { return 218 }
       break
     case 0x61:
-      return 164
+      return 218
       break
     case 0x62:
-      return 164
+      return 218
       break
     case 0x63:
-      return 164
+      return 218
       break
     case 0x66:
-      return 164
+      return 218
       break
     case 0x6B:
-      return 164
+      return 218
       break
     case 0x71:
-      return 164
+      return 218
       break
     case 0x74:
-      return 164
+      return 218
       break
     case 0x75:
-      return 164
+      return 218
       break
     case 0x77:
-      return 164
+      return 218
       break
     case 0x78:
-      return 164
+      return 218
       break
     default: break
     }
@@ -3538,7 +3823,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `protocol-conformance` is can start here
   private func glStarts_protocol_conformance() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -3614,54 +3899,54 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `protocol-name` that starts here
   private mutating func glChoose_protocol_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 166
+      return 220
       break
     case 0x43:
-      return 166
+      return 220
       break
     case 0x45:
-      return 166
+      return 220
       break
     case 0x46:
-      return 166
+      return 220
       break
     case 0x47:
-      return 166
+      return 220
       break
     case 0x49:
-      return 166
+      return 220
       break
     case 0x4F:
-      return 166
+      return 220
       break
     case 0x50:
-      return 166
+      return 220
       break
     case 0x53:
-      return 165
+      return 219
       break
     case 0x56:
-      return 166
+      return 220
       break
     case 0x58:
-      return 166
+      return 220
       break
     case 0x5A:
-      return 166
+      return 220
       break
     case 0x65:
-      return 166
+      return 220
       break
     case 0x73:
-      return 166
+      return 220
       break
     case 0x76:
-      return 166
+      return 220
       break
     default: break
     }
@@ -3670,7 +3955,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `protocol-name` is can start here
   private func glStarts_protocol_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -3708,51 +3993,51 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `protocol-name-direct` that starts here
   private mutating func glChoose_protocol_name_direct() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 168
+      return 222
       break
     case 0x43:
-      return 168
+      return 222
       break
     case 0x45:
-      return 168
+      return 222
       break
     case 0x46:
-      return 168
+      return 222
       break
     case 0x47:
-      return 168
+      return 222
       break
     case 0x49:
-      return 168
+      return 222
       break
     case 0x4F:
-      return 168
+      return 222
       break
     case 0x50:
-      return 168
+      return 222
       break
     case 0x56:
-      return 168
+      return 222
       break
     case 0x58:
-      return 168
+      return 222
       break
     case 0x5A:
-      return 168
+      return 222
       break
     case 0x65:
-      return 168
+      return 222
       break
     case 0x73:
-      return 167
+      return 221
       break
     case 0x76:
-      return 168
+      return 222
       break
     default: break
     }
@@ -3761,7 +4046,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `protocol-name-direct` is can start here
   private func glStarts_protocol_name_direct() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -3797,102 +4082,102 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `reabstract-signature` that starts here
   private mutating func glChoose_reabstract_signature() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 169
+      return 224
       break
     case 0x43:
-      return 169
+      return 224
       break
     case 0x44:
-      return 169
+      return 224
       break
     case 0x45:
-      if matches("ERR") { return 169 }
+      if matches("ERR") { return 224 }
       break
     case 0x46:
-      return 169
+      return 224
       break
     case 0x47:
-      return 169
+      return 223
       break
     case 0x4B:
-      return 169
+      return 224
       break
     case 0x4D:
-      return 169
+      return 224
       break
     case 0x4F:
-      return 169
+      return 224
       break
     case 0x50:
-      if matches("PM") { return 169 }
-      return 169
+      if matches("PM") { return 224 }
+      return 224
       break
     case 0x51:
-      if matches("QU") { return 169 }
-      if matches("Qu") { return 169 }
-      return 169
+      if matches("QU") { return 224 }
+      if matches("Qu") { return 224 }
+      return 224
       break
     case 0x52:
-      return 169
+      return 224
       break
     case 0x53:
-      return 169
+      return 224
       break
     case 0x54:
-      return 169
+      return 224
       break
     case 0x56:
-      return 169
+      return 224
       break
     case 0x57:
-      return 169
+      return 224
       break
     case 0x58:
-      if matches("XPM") { return 169 }
-      if matches("XB") { return 169 }
-      if matches("XF") { return 169 }
-      if matches("XM") { return 169 }
-      if matches("XP") { return 169 }
-      if matches("Xb") { return 169 }
-      if matches("Xf") { return 169 }
-      if matches("Xo") { return 169 }
-      if matches("Xu") { return 169 }
-      if matches("Xw") { return 169 }
+      if matches("XPM") { return 224 }
+      if matches("XB") { return 224 }
+      if matches("XF") { return 224 }
+      if matches("XM") { return 224 }
+      if matches("XP") { return 224 }
+      if matches("Xb") { return 224 }
+      if matches("Xf") { return 224 }
+      if matches("Xo") { return 224 }
+      if matches("Xu") { return 224 }
+      if matches("Xw") { return 224 }
       break
     case 0x61:
-      return 169
+      return 224
       break
     case 0x62:
-      return 169
+      return 224
       break
     case 0x63:
-      return 169
+      return 224
       break
     case 0x66:
-      return 169
+      return 224
       break
     case 0x6B:
-      return 169
+      return 224
       break
     case 0x71:
-      return 169
+      return 224
       break
     case 0x74:
-      return 169
+      return 224
       break
     case 0x75:
-      return 169
+      return 224
       break
     case 0x77:
-      return 169
+      return 224
       break
     case 0x78:
-      return 169
+      return 224
       break
     default: break
     }
@@ -3901,7 +4186,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `reabstract-signature` is can start here
   private func glStarts_reabstract_signature() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -3977,60 +4262,60 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `requirement-constraint` that starts here
   private mutating func glChoose_requirement_constraint() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 172
+      return 227
       break
     case 0x43:
-      return 172
+      return 227
       break
     case 0x45:
-      return 172
+      return 227
       break
     case 0x46:
-      return 172
+      return 227
       break
     case 0x47:
-      return 172
+      return 227
       break
     case 0x49:
-      return 172
+      return 227
       break
     case 0x4F:
-      return 172
+      return 227
       break
     case 0x50:
-      return 172
+      return 227
       break
     case 0x53:
-      return 172
+      return 227
       break
     case 0x56:
-      return 172
+      return 227
       break
     case 0x58:
-      return 172
+      return 227
       break
     case 0x5A:
-      return 172
+      return 227
       break
     case 0x65:
-      return 172
+      return 227
       break
     case 0x6C:
-      return 171
+      return 226
       break
     case 0x73:
-      return 172
+      return 227
       break
     case 0x76:
-      return 172
+      return 227
       break
     case 0x7A:
-      return 170
+      return 225
       break
     default: break
     }
@@ -4039,7 +4324,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `requirement-constraint` is can start here
   private func glStarts_requirement_constraint() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -4081,36 +4366,36 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `special-name` that starts here
   private mutating func glChoose_special_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 178
+      return 233
       break
     case 0x44:
-      return 173
+      return 228
       break
     case 0x45:
-      return 177
+      return 232
       break
     case 0x55:
-      return 180
+      return 235
       break
     case 0x5A:
-      return 174
+      return 229
       break
     case 0x63:
-      return 179
+      return 234
       break
     case 0x64:
-      return 175
+      return 230
       break
     case 0x65:
-      return 176
+      return 231
       break
     case 0x75:
-      return 180
+      return 236
       break
     default: break
     }
@@ -4119,7 +4404,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `special-name` is can start here
   private func glStarts_special_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -4145,18 +4430,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `specialization` that starts here
   private mutating func glChoose_specialization() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x66:
-      return 182
+      if matches("fq") { return 242 }
+      return 241
       break
     case 0x67:
-      return 181
+      if matches("gq") { return 238 }
+      return 237
       break
     case 0x72:
-      return 181
+      if matches("rq") { return 240 }
+      return 239
       break
     default: break
     }
@@ -4165,13 +4453,144 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `specialization` is can start here
   private func glStarts_specialization() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x66:
+      if matches("fq") { return true }
       return true
     case 0x67:
+      if matches("gq") { return true }
       return true
     case 0x72:
+      if matches("rq") { return true }
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `specialization-tail` that starts here
+  private mutating func glChoose_specialization_tail() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x5F:
+      if matches("_TTS") { return 243 }
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `specialization-tail` is can start here
+  private func glStarts_specialization_tail() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x5F:
+      if matches("_TTS") { return true }
+      return false
+    default: return false
+    }
+  }
+
+  /// The production of `static-entity-kind` that starts here
+  private mutating func glChoose_static_entity_kind() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x46:
+      return 244
+      break
+    case 0x49:
+      return 247
+      break
+    case 0x69:
+      return 246
+      break
+    case 0x76:
+      return 245
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `static-entity-kind` is can start here
+  private func glStarts_static_entity_kind() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x46:
+      return true
+    case 0x49:
+      return true
+    case 0x69:
+      return true
+    case 0x76:
+      return true
+    default: return false
+    }
+  }
+
+  /// The production of `static-kind` that starts here
+  private mutating func glChoose_static_kind() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x43:
+      return 249
+      break
+    case 0x46:
+      return 248
+      break
+    case 0x49:
+      return 248
+      break
+    case 0x4F:
+      return 249
+      break
+    case 0x50:
+      return 249
+      break
+    case 0x53:
+      return 249
+      break
+    case 0x56:
+      return 249
+      break
+    case 0x69:
+      return 248
+      break
+    case 0x76:
+      return 248
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `static-kind` is can start here
+  private func glStarts_static_kind() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x43:
+      return true
+    case 0x46:
+      return true
+    case 0x49:
+      return true
+    case 0x4F:
+      return true
+    case 0x50:
+      return true
+    case 0x53:
+      return true
+    case 0x56:
+      return true
+    case 0x69:
+      return true
+    case 0x76:
       return true
     default: return false
     }
@@ -4179,12 +4598,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `subscript-entity` that starts here
   private mutating func glChoose_subscript_entity() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x69:
-      return 183
+      return 250
       break
     default: break
     }
@@ -4193,7 +4612,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `subscript-entity` is can start here
   private func glStarts_subscript_entity() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x69:
       return true
@@ -4201,14 +4620,155 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `subscript-name` that starts here
+  private mutating func glChoose_subscript_name() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x31...0x39:
+      return 253
+      break
+    case 0x43:
+      return 251
+      break
+    case 0x44:
+      return 251
+      break
+    case 0x45:
+      return 251
+      break
+    case 0x47:
+      return 252
+      break
+    case 0x4C:
+      return 253
+      break
+    case 0x4D:
+      return 252
+      break
+    case 0x50:
+      return 253
+      break
+    case 0x55:
+      return 251
+      break
+    case 0x57:
+      return 252
+      break
+    case 0x58:
+      if matches("Xo") { return 253 }
+      return 253
+      break
+    case 0x5A:
+      return 251
+      break
+    case 0x61:
+      return 252
+      break
+    case 0x63:
+      return 251
+      break
+    case 0x64:
+      return 251
+      break
+    case 0x65:
+      return 251
+      break
+    case 0x67:
+      return 252
+      break
+    case 0x6C:
+      return 252
+      break
+    case 0x6D:
+      return 252
+      break
+    case 0x6F:
+      return 253
+      break
+    case 0x72:
+      return 252
+      break
+    case 0x73:
+      return 252
+      break
+    case 0x75:
+      return 251
+      break
+    case 0x77:
+      return 252
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `subscript-name` is can start here
+  private func glStarts_subscript_name() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x31...0x39:
+      return true
+    case 0x43:
+      return true
+    case 0x44:
+      return true
+    case 0x45:
+      return true
+    case 0x47:
+      return true
+    case 0x4C:
+      return true
+    case 0x4D:
+      return true
+    case 0x50:
+      return true
+    case 0x55:
+      return true
+    case 0x57:
+      return true
+    case 0x58:
+      if matches("Xo") { return true }
+      return true
+    case 0x5A:
+      return true
+    case 0x61:
+      return true
+    case 0x63:
+      return true
+    case 0x64:
+      return true
+    case 0x65:
+      return true
+    case 0x67:
+      return true
+    case 0x6C:
+      return true
+    case 0x6D:
+      return true
+    case 0x6F:
+      return true
+    case 0x72:
+      return true
+    case 0x73:
+      return true
+    case 0x75:
+      return true
+    case 0x77:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `substitution` that starts here
   private mutating func glChoose_substitution() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x53:
-      return 184
+      return 254
       break
     default: break
     }
@@ -4217,7 +4777,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `substitution` is can start here
   private func glStarts_substitution() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x53:
       return true
@@ -4227,66 +4787,66 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `substitution-index` that starts here
   private mutating func glChoose_substitution_index() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x30...0x39, 0x5F:
-      return 203
+      return 273
       break
     case 0x43:
-      return 186
+      return 256
       break
     case 0x50:
-      return 195
+      return 265
       break
     case 0x51:
-      return 198
+      return 268
       break
     case 0x52:
-      return 199
+      return 269
       break
     case 0x53:
-      return 201
+      return 271
       break
     case 0x56:
-      return 193
+      return 263
       break
     case 0x61:
-      return 187
+      return 257
       break
     case 0x62:
-      return 188
+      return 258
       break
     case 0x63:
-      return 189
+      return 259
       break
     case 0x64:
-      return 190
+      return 260
       break
     case 0x66:
-      return 191
+      return 261
       break
     case 0x69:
-      return 192
+      return 262
       break
     case 0x6F:
-      return 185
+      return 255
       break
     case 0x70:
-      return 196
+      return 266
       break
     case 0x71:
-      return 197
+      return 267
       break
     case 0x72:
-      return 200
+      return 270
       break
     case 0x75:
-      return 202
+      return 272
       break
     case 0x76:
-      return 194
+      return 264
       break
     default: break
     }
@@ -4295,7 +4855,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `substitution-index` is can start here
   private func glStarts_substitution_index() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x30...0x39, 0x5F:
       return true
@@ -4341,105 +4901,105 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `tuple-element` that starts here
   private mutating func glChoose_tuple_element() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x31...0x39:
-      return 204
+      return 274
       break
     case 0x42:
-      return 204
+      return 274
       break
     case 0x43:
-      return 204
+      return 274
       break
     case 0x44:
-      return 204
+      return 274
       break
     case 0x45:
-      if matches("ERR") { return 204 }
+      if matches("ERR") { return 274 }
       break
     case 0x46:
-      return 204
+      return 274
       break
     case 0x47:
-      return 204
+      return 274
       break
     case 0x4B:
-      return 204
+      return 274
       break
     case 0x4D:
-      return 204
+      return 274
       break
     case 0x4F:
-      return 204
+      return 274
       break
     case 0x50:
-      if matches("PM") { return 204 }
-      return 204
+      if matches("PM") { return 274 }
+      return 274
       break
     case 0x51:
-      if matches("QU") { return 204 }
-      if matches("Qu") { return 204 }
-      return 204
+      if matches("QU") { return 274 }
+      if matches("Qu") { return 274 }
+      return 274
       break
     case 0x52:
-      return 204
+      return 274
       break
     case 0x53:
-      return 204
+      return 274
       break
     case 0x54:
-      return 204
+      return 274
       break
     case 0x56:
-      return 204
+      return 274
       break
     case 0x57:
-      return 204
+      return 274
       break
     case 0x58:
-      if matches("XPM") { return 204 }
-      if matches("XB") { return 204 }
-      if matches("XF") { return 204 }
-      if matches("XM") { return 204 }
-      if matches("XP") { return 204 }
-      if matches("Xb") { return 204 }
-      if matches("Xf") { return 204 }
-      if matches("Xo") { return 204 }
-      if matches("Xu") { return 204 }
-      if matches("Xw") { return 204 }
+      if matches("XPM") { return 274 }
+      if matches("XB") { return 274 }
+      if matches("XF") { return 274 }
+      if matches("XM") { return 274 }
+      if matches("XP") { return 274 }
+      if matches("Xb") { return 274 }
+      if matches("Xf") { return 274 }
+      if matches("Xo") { return 274 }
+      if matches("Xu") { return 274 }
+      if matches("Xw") { return 274 }
       break
     case 0x61:
-      return 204
+      return 274
       break
     case 0x62:
-      return 204
+      return 274
       break
     case 0x63:
-      return 204
+      return 274
       break
     case 0x66:
-      return 204
+      return 274
       break
     case 0x6B:
-      return 204
+      return 274
       break
     case 0x71:
-      return 204
+      return 274
       break
     case 0x74:
-      return 204
+      return 274
       break
     case 0x75:
-      return 204
+      return 274
       break
     case 0x77:
-      return 204
+      return 274
       break
     case 0x78:
-      return 204
+      return 274
       break
     default: break
     }
@@ -4448,7 +5008,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `tuple-element` is can start here
   private func glStarts_tuple_element() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x31...0x39:
       return true
@@ -4526,102 +5086,102 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `type` that starts here
   private mutating func glChoose_type() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 205
+      return 275
       break
     case 0x43:
-      return 241
+      return 311
       break
     case 0x44:
-      return 212
+      return 282
       break
     case 0x45:
-      if matches("ERR") { return 213 }
+      if matches("ERR") { return 283 }
       break
     case 0x46:
-      return 209
+      return 279
       break
     case 0x47:
-      return 214
+      return 284
       break
     case 0x4B:
-      return 211
+      return 281
       break
     case 0x4D:
-      return 215
+      return 285
       break
     case 0x4F:
-      return 241
+      return 311
       break
     case 0x50:
-      if matches("PM") { return 217 }
-      return 218
+      if matches("PM") { return 287 }
+      return 288
       break
     case 0x51:
-      if matches("Qu") { return 228 }
-      if matches("QU") { return 229 }
-      return 230
+      if matches("Qu") { return 298 }
+      if matches("QU") { return 299 }
+      return 300
       break
     case 0x52:
-      return 235
+      return 305
       break
     case 0x53:
-      return 237
+      return 307
       break
     case 0x54:
-      return 238
+      return 308
       break
     case 0x56:
-      return 241
+      return 311
       break
     case 0x57:
-      return 234
+      return 304
       break
     case 0x58:
-      if matches("XPM") { return 219 }
-      if matches("XM") { return 216 }
-      if matches("XP") { return 220 }
-      if matches("Xb") { return 221 }
-      if matches("XB") { return 222 }
-      if matches("Xf") { return 223 }
-      if matches("Xo") { return 224 }
-      if matches("Xu") { return 225 }
-      if matches("Xw") { return 226 }
-      if matches("XF") { return 227 }
+      if matches("XPM") { return 289 }
+      if matches("XM") { return 286 }
+      if matches("XP") { return 290 }
+      if matches("Xb") { return 291 }
+      if matches("XB") { return 292 }
+      if matches("Xf") { return 293 }
+      if matches("Xo") { return 294 }
+      if matches("Xu") { return 295 }
+      if matches("Xw") { return 296 }
+      if matches("XF") { return 297 }
       break
     case 0x61:
-      return 206
+      return 276
       break
     case 0x62:
-      return 207
+      return 277
       break
     case 0x63:
-      return 208
+      return 278
       break
     case 0x66:
-      return 210
+      return 280
       break
     case 0x6B:
-      return 236
+      return 306
       break
     case 0x71:
-      return 231
+      return 301
       break
     case 0x74:
-      return 239
+      return 309
       break
     case 0x75:
-      return 240
+      return 310
       break
     case 0x77:
-      return 233
+      return 303
       break
     case 0x78:
-      return 232
+      return 302
       break
     default: break
     }
@@ -4630,7 +5190,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `type` is can start here
   private func glStarts_type() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -4706,18 +5266,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `type-declaration` that starts here
   private mutating func glChoose_type_declaration() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x43:
-      return 244
+      return 314
       break
     case 0x4F:
-      return 243
+      return 313
       break
     case 0x56:
-      return 242
+      return 312
       break
     default: break
     }
@@ -4726,7 +5286,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `type-declaration` is can start here
   private func glStarts_type_declaration() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x43:
       return true
@@ -4740,105 +5300,105 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `type-list` that starts here
   private mutating func glChoose_type_list() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 246
+      return 316
       break
     case 0x43:
-      return 246
+      return 316
       break
     case 0x44:
-      return 246
+      return 316
       break
     case 0x45:
-      if matches("ERR") { return 246 }
+      if matches("ERR") { return 316 }
       break
     case 0x46:
-      return 246
+      return 316
       break
     case 0x47:
-      return 246
+      return 316
       break
     case 0x4B:
-      return 246
+      return 316
       break
     case 0x4D:
-      return 246
+      return 316
       break
     case 0x4F:
-      return 246
+      return 316
       break
     case 0x50:
-      if matches("PM") { return 246 }
-      return 246
+      if matches("PM") { return 316 }
+      return 316
       break
     case 0x51:
-      if matches("QU") { return 246 }
-      if matches("Qu") { return 246 }
-      return 246
+      if matches("QU") { return 316 }
+      if matches("Qu") { return 316 }
+      return 316
       break
     case 0x52:
-      return 246
+      return 316
       break
     case 0x53:
-      return 246
+      return 316
       break
     case 0x54:
-      return 246
+      return 316
       break
     case 0x56:
-      return 246
+      return 316
       break
     case 0x57:
-      return 246
+      return 316
       break
     case 0x58:
-      if matches("XPM") { return 246 }
-      if matches("XB") { return 246 }
-      if matches("XF") { return 246 }
-      if matches("XM") { return 246 }
-      if matches("XP") { return 246 }
-      if matches("Xb") { return 246 }
-      if matches("Xf") { return 246 }
-      if matches("Xo") { return 246 }
-      if matches("Xu") { return 246 }
-      if matches("Xw") { return 246 }
+      if matches("XPM") { return 316 }
+      if matches("XB") { return 316 }
+      if matches("XF") { return 316 }
+      if matches("XM") { return 316 }
+      if matches("XP") { return 316 }
+      if matches("Xb") { return 316 }
+      if matches("Xf") { return 316 }
+      if matches("Xo") { return 316 }
+      if matches("Xu") { return 316 }
+      if matches("Xw") { return 316 }
       break
     case 0x5F:
-      return 245
+      return 315
       break
     case 0x61:
-      return 246
+      return 316
       break
     case 0x62:
-      return 246
+      return 316
       break
     case 0x63:
-      return 246
+      return 316
       break
     case 0x66:
-      return 246
+      return 316
       break
     case 0x6B:
-      return 246
+      return 316
       break
     case 0x71:
-      return 246
+      return 316
       break
     case 0x74:
-      return 246
+      return 316
       break
     case 0x75:
-      return 246
+      return 316
       break
     case 0x77:
-      return 246
+      return 316
       break
     case 0x78:
-      return 246
+      return 316
       break
     default: break
     }
@@ -4847,7 +5407,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `type-list` is can start here
   private func glStarts_type_list() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -4923,14 +5483,38 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `unmangled-suffix` that starts here
+  private mutating func glChoose_unmangled_suffix() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x00...0xFF:
+      return 317
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `unmangled-suffix` is can start here
+  private func glStarts_unmangled_suffix() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x00...0xFF:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `variable-entity` that starts here
   private mutating func glChoose_variable_entity() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x76:
-      return 247
+      return 318
       break
     default: break
     }
@@ -4939,7 +5523,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `variable-entity` is can start here
   private func glStarts_variable_entity() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x76:
       return true
@@ -4947,41 +5531,182 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
+  /// The production of `variable-name` that starts here
+  private mutating func glChoose_variable_name() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
+      throw _Demangler.DemangleError.truncated(position: position)
+    }
+    switch byte(unchecked: position) {
+    case 0x31...0x39:
+      return 321
+      break
+    case 0x43:
+      return 319
+      break
+    case 0x44:
+      return 319
+      break
+    case 0x45:
+      return 319
+      break
+    case 0x47:
+      return 320
+      break
+    case 0x4C:
+      return 321
+      break
+    case 0x4D:
+      return 320
+      break
+    case 0x50:
+      return 321
+      break
+    case 0x55:
+      return 319
+      break
+    case 0x57:
+      return 320
+      break
+    case 0x58:
+      if matches("Xo") { return 321 }
+      return 321
+      break
+    case 0x5A:
+      return 319
+      break
+    case 0x61:
+      return 320
+      break
+    case 0x63:
+      return 319
+      break
+    case 0x64:
+      return 319
+      break
+    case 0x65:
+      return 319
+      break
+    case 0x67:
+      return 320
+      break
+    case 0x6C:
+      return 320
+      break
+    case 0x6D:
+      return 320
+      break
+    case 0x6F:
+      return 321
+      break
+    case 0x72:
+      return 320
+      break
+    case 0x73:
+      return 320
+      break
+    case 0x75:
+      return 319
+      break
+    case 0x77:
+      return 320
+      break
+    default: break
+    }
+    throw _Demangler.DemangleError.unknownOperator(position: position)
+  }
+
+  /// Whether something that `variable-name` is can start here
+  private func glStarts_variable_name() -> Bool {
+    guard position < inputCount else { return false }
+    switch byte(unchecked: position) {
+    case 0x31...0x39:
+      return true
+    case 0x43:
+      return true
+    case 0x44:
+      return true
+    case 0x45:
+      return true
+    case 0x47:
+      return true
+    case 0x4C:
+      return true
+    case 0x4D:
+      return true
+    case 0x50:
+      return true
+    case 0x55:
+      return true
+    case 0x57:
+      return true
+    case 0x58:
+      if matches("Xo") { return true }
+      return true
+    case 0x5A:
+      return true
+    case 0x61:
+      return true
+    case 0x63:
+      return true
+    case 0x64:
+      return true
+    case 0x65:
+      return true
+    case 0x67:
+      return true
+    case 0x6C:
+      return true
+    case 0x6D:
+      return true
+    case 0x6F:
+      return true
+    case 0x72:
+      return true
+    case 0x73:
+      return true
+    case 0x75:
+      return true
+    case 0x77:
+      return true
+    default: return false
+    }
+  }
+
   /// The production of `wrapped-name` that starts here
   private mutating func glChoose_wrapped_name() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x47:
-      return 249
+      return 323
       break
     case 0x4D:
-      return 249
+      return 329
       break
     case 0x57:
-      return 249
+      return 327
       break
     case 0x61:
-      return 248
+      return 330
       break
     case 0x67:
-      return 249
+      return 322
       break
     case 0x6C:
-      return 248
+      return 331
       break
     case 0x6D:
-      return 249
+      return 325
       break
     case 0x72:
-      return 249
+      return 328
       break
     case 0x73:
-      return 249
+      return 324
       break
     case 0x77:
-      return 249
+      return 326
       break
     default: break
     }
@@ -4990,7 +5715,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `wrapped-name` is can start here
   private func glStarts_wrapped_name() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x47:
       return true
@@ -5018,15 +5743,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// The production of `box-field#3` that starts here
   private mutating func glChoose_box_field_3() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x69:
-      return 251
+      return 333
       break
     case 0x6D:
-      return 250
+      return 332
       break
     default: break
     }
@@ -5035,7 +5760,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// Whether something that `box-field#3` is can start here
   private func glStarts_box_field_3() -> Bool {
-    guard position < input.count else { return false }
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x69:
       return true
@@ -5045,297 +5770,23 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `builtin-type#4` that starts here
-  private mutating func glChoose_builtin_type_4() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x66:
-      return 253
-      break
-    case 0x69:
-      return 252
-      break
-    case 0x70:
-      return 254
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `builtin-type#4` is can start here
-  private func glStarts_builtin_type_4() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x66:
-      return true
-    case 0x69:
-      return true
-    case 0x70:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `dependent-member-name#6` that starts here
-  private mutating func glChoose_dependent_member_name_6() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x50:
-      return 255
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `dependent-member-name#6` is can start here
-  private func glStarts_dependent_member_name_6() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x50:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#9` that starts here
-  private mutating func glChoose_function_signature_param_9() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x67:
-      return 256
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#9` is can start here
-  private func glStarts_function_signature_param_9() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x67:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#11` that starts here
-  private mutating func glChoose_function_signature_param_11() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return 257
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#11` is can start here
-  private func glStarts_function_signature_param_11() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#13` that starts here
-  private mutating func glChoose_function_signature_param_13() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return 258
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#13` is can start here
-  private func glStarts_function_signature_param_13() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#15` that starts here
-  private mutating func glChoose_function_signature_param_15() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return 259
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#15` is can start here
-  private func glStarts_function_signature_param_15() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#17` that starts here
-  private mutating func glChoose_function_signature_param_17() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return 260
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#17` is can start here
-  private func glStarts_function_signature_param_17() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-signature-param#19` that starts here
-  private mutating func glChoose_function_signature_param_19() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return 261
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-signature-param#19` is can start here
-  private func glStarts_function_signature_param_19() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x73:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-type#21` that starts here
-  private mutating func glChoose_function_type_21() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x7A:
-      return 262
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-type#21` is can start here
-  private func glStarts_function_type_21() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x7A:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-type#23` that starts here
-  private mutating func glChoose_function_type_23() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x79:
-      return 263
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-type#23` is can start here
-  private func glStarts_function_type_23() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x79:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-type#25` that starts here
-  private mutating func glChoose_function_type_25() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x5A:
-      return 264
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `function-type#25` is can start here
-  private func glStarts_function_type_25() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x5A:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `function-type#27` that starts here
-  private mutating func glChoose_function_type_27() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+  /// The production of `function-type#9` that starts here
+  private mutating func glChoose_function_type_9() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x44:
-      return 265
+      return 334
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `function-type#27` is can start here
-  private func glStarts_function_type_27() -> Bool {
-    guard position < input.count else { return false }
+  /// Whether something that `function-type#9` is can start here
+  private func glStarts_function_type_9() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x44:
       return true
@@ -5343,23 +5794,23 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `function-type#29` that starts here
-  private mutating func glChoose_function_type_29() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+  /// The production of `function-type#11` that starts here
+  private mutating func glChoose_function_type_11() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x59:
-      return 266
+      return 335
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `function-type#29` is can start here
-  private func glStarts_function_type_29() -> Bool {
-    guard position < input.count else { return false }
+  /// Whether something that `function-type#11` is can start here
+  private func glStarts_function_type_11() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x59:
       return true
@@ -5367,368 +5818,23 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `generic-signature#33` that starts here
-  private mutating func glChoose_generic_signature_33() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x52:
-      return 267
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `generic-signature#33` is can start here
-  private func glStarts_generic_signature_33() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x52:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-function-type#36` that starts here
-  private mutating func glChoose_impl_function_type_36() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x43:
-      return 268
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-function-type#36` is can start here
-  private func glStarts_impl_function_type_36() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x43:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-function-type#38` that starts here
-  private mutating func glChoose_impl_function_type_38() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x68:
-      return 269
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-function-type#38` is can start here
-  private func glStarts_impl_function_type_38() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x68:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-function-type#40` that starts here
-  private mutating func glChoose_impl_function_type_40() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x48:
-      return 270
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-function-type#40` is can start here
-  private func glStarts_impl_function_type_40() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x48:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-function-type#42` that starts here
-  private mutating func glChoose_impl_function_type_42() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+  /// The production of `type#41` that starts here
+  private mutating func glChoose_type_41() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x47:
-      return 271
-      break
-    case 0x67:
-      return 272
+      return 336
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `impl-function-type#42` is can start here
-  private func glStarts_impl_function_type_42() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return true
-    case 0x67:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-function-type#43` that starts here
-  private mutating func glChoose_impl_function_type_43() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return 273
-      break
-    case 0x67:
-      return 273
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-function-type#43` is can start here
-  private func glStarts_impl_function_type_43() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return true
-    case 0x67:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-parameter#47` that starts here
-  private mutating func glChoose_impl_parameter_47() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x64:
-      return 274
-      break
-    case 0x65:
-      return 276
-      break
-    case 0x67:
-      return 275
-      break
-    case 0x69:
-      return 277
-      break
-    case 0x6C:
-      return 278
-      break
-    case 0x6F:
-      return 279
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-parameter#47` is can start here
-  private func glStarts_impl_parameter_47() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x64:
-      return true
-    case 0x65:
-      return true
-    case 0x67:
-      return true
-    case 0x69:
-      return true
-    case 0x6C:
-      return true
-    case 0x6F:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-result#48` that starts here
-  private mutating func glChoose_impl_result_48() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x7A:
-      return 280
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-result#48` is can start here
-  private func glStarts_impl_result_48() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x7A:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `impl-result#50` that starts here
-  private mutating func glChoose_impl_result_50() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x44:
-      return 283
-      break
-    case 0x61:
-      return 281
-      break
-    case 0x64:
-      return 282
-      break
-    case 0x69:
-      return 284
-      break
-    case 0x6F:
-      return 285
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `impl-result#50` is can start here
-  private func glStarts_impl_result_50() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x44:
-      return true
-    case 0x61:
-      return true
-    case 0x64:
-      return true
-    case 0x69:
-      return true
-    case 0x6F:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `legacy-global#51` that starts here
-  private mutating func glChoose_legacy_global_51() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return 286
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `legacy-global#51` is can start here
-  private func glStarts_legacy_global_51() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x6F:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `legacy-global#53` that starts here
-  private mutating func glChoose_legacy_global_53() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x5F:
-      if matches("__T") { return 287 }
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `legacy-global#53` is can start here
-  private func glStarts_legacy_global_53() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x5F:
-      if matches("__T") { return true }
-      return false
-    default: return false
-    }
-  }
-
-  /// The production of `legacy-name#61` that starts here
-  private mutating func glChoose_legacy_name_61() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x5F:
-      if matches("_TTS") { return 288 }
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `legacy-name#61` is can start here
-  private func glStarts_legacy_name_61() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x5F:
-      if matches("_TTS") { return true }
-      return false
-    default: return false
-    }
-  }
-
-  /// The production of `reabstract-signature#65` that starts here
-  private mutating func glChoose_reabstract_signature_65() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return 289
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `reabstract-signature#65` is can start here
-  private func glStarts_reabstract_signature_65() -> Bool {
-    guard position < input.count else { return false }
+  /// Whether something that `type#41` is can start here
+  private func glStarts_type_41() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x47:
       return true
@@ -5736,246 +5842,116 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// The production of `special-name#67` that starts here
-  private mutating func glChoose_special_name_67() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x55:
-      return 290
-      break
-    case 0x75:
-      return 291
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `special-name#67` is can start here
-  private func glStarts_special_name_67() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x55:
-      return true
-    case 0x75:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `specialization#68` that starts here
-  private mutating func glChoose_specialization_68() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x67:
-      return 292
-      break
-    case 0x72:
-      return 293
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `specialization#68` is can start here
-  private func glStarts_specialization_68() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x67:
-      return true
-    case 0x72:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `specialization#69` that starts here
-  private mutating func glChoose_specialization_69() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x71:
-      return 294
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `specialization#69` is can start here
-  private func glStarts_specialization_69() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x71:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `specialization#72` that starts here
-  private mutating func glChoose_specialization_72() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x71:
-      return 295
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `specialization#72` is can start here
-  private func glStarts_specialization_72() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x71:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `type#78` that starts here
-  private mutating func glChoose_type_78() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return 296
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `type#78` is can start here
-  private func glStarts_type_78() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `type#82` that starts here
-  private mutating func glChoose_type_82() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
+  /// The production of `type#45` that starts here
+  private mutating func glChoose_type_45() throws(_Demangler.DemangleError) -> Int {
+    guard position < inputCount else {
       throw _Demangler.DemangleError.truncated(position: position)
     }
     switch byte(unchecked: position) {
     case 0x42:
-      return 297
+      return 337
       break
     case 0x43:
-      return 297
+      return 337
       break
     case 0x44:
-      return 297
+      return 337
       break
     case 0x45:
-      if matches("ERR") { return 297 }
+      if matches("ERR") { return 337 }
       break
     case 0x46:
-      return 297
+      return 337
       break
     case 0x47:
-      return 297
+      return 337
       break
     case 0x4B:
-      return 297
+      return 337
       break
     case 0x4D:
-      return 297
+      return 337
       break
     case 0x4F:
-      return 297
+      return 337
       break
     case 0x50:
-      if matches("PM") { return 297 }
-      return 297
+      if matches("PM") { return 337 }
+      return 337
       break
     case 0x51:
-      if matches("QU") { return 297 }
-      if matches("Qu") { return 297 }
-      return 297
+      if matches("QU") { return 337 }
+      if matches("Qu") { return 337 }
+      return 337
       break
     case 0x52:
-      return 297
+      return 337
       break
     case 0x53:
-      return 297
+      return 337
       break
     case 0x54:
-      return 297
+      return 337
       break
     case 0x56:
-      return 297
+      return 337
       break
     case 0x57:
-      return 297
+      return 337
       break
     case 0x58:
-      if matches("XPM") { return 297 }
-      if matches("XB") { return 297 }
-      if matches("XF") { return 297 }
-      if matches("XM") { return 297 }
-      if matches("XP") { return 297 }
-      if matches("Xb") { return 297 }
-      if matches("Xf") { return 297 }
-      if matches("Xo") { return 297 }
-      if matches("Xu") { return 297 }
-      if matches("Xw") { return 297 }
+      if matches("XPM") { return 337 }
+      if matches("XB") { return 337 }
+      if matches("XF") { return 337 }
+      if matches("XM") { return 337 }
+      if matches("XP") { return 337 }
+      if matches("Xb") { return 337 }
+      if matches("Xf") { return 337 }
+      if matches("Xo") { return 337 }
+      if matches("Xu") { return 337 }
+      if matches("Xw") { return 337 }
       break
     case 0x5F:
-      return 297
+      return 337
       break
     case 0x61:
-      return 297
+      return 337
       break
     case 0x62:
-      return 297
+      return 337
       break
     case 0x63:
-      return 297
+      return 337
       break
     case 0x66:
-      return 297
+      return 337
       break
     case 0x6B:
-      return 297
+      return 337
       break
     case 0x71:
-      return 297
+      return 337
       break
     case 0x74:
-      return 297
+      return 337
       break
     case 0x75:
-      return 297
+      return 337
       break
     case 0x77:
-      return 297
+      return 337
       break
     case 0x78:
-      return 297
+      return 337
       break
     default: break
     }
     throw _Demangler.DemangleError.unknownOperator(position: position)
   }
 
-  /// Whether something that `type#82` is can start here
-  private func glStarts_type_82() -> Bool {
-    guard position < input.count else { return false }
+  /// Whether something that `type#45` is can start here
+  private func glStarts_type_45() -> Bool {
+    guard position < inputCount else { return false }
     switch byte(unchecked: position) {
     case 0x42:
       return true
@@ -6046,94 +6022,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 0x77:
       return true
     case 0x78:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `wrapped-name#87` that starts here
-  private mutating func glChoose_wrapped_name_87() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x61:
-      return 298
-      break
-    case 0x6C:
-      return 299
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `wrapped-name#87` is can start here
-  private func glStarts_wrapped_name_87() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x61:
-      return true
-    case 0x6C:
-      return true
-    default: return false
-    }
-  }
-
-  /// The production of `wrapped-name#88` that starts here
-  private mutating func glChoose_wrapped_name_88() throws(_Demangler.DemangleError) -> Int {
-    guard position < input.count else {
-      throw _Demangler.DemangleError.truncated(position: position)
-    }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return 301
-      break
-    case 0x4D:
-      return 307
-      break
-    case 0x57:
-      return 305
-      break
-    case 0x67:
-      return 300
-      break
-    case 0x6D:
-      return 303
-      break
-    case 0x72:
-      return 306
-      break
-    case 0x73:
-      return 302
-      break
-    case 0x77:
-      return 304
-      break
-    default: break
-    }
-    throw _Demangler.DemangleError.unknownOperator(position: position)
-  }
-
-  /// Whether something that `wrapped-name#88` is can start here
-  private func glStarts_wrapped_name_88() -> Bool {
-    guard position < input.count else { return false }
-    switch byte(unchecked: position) {
-    case 0x47:
-      return true
-    case 0x4D:
-      return true
-    case 0x57:
-      return true
-    case 0x67:
-      return true
-    case 0x6D:
-      return true
-    case 0x72:
-      return true
-    case 0x73:
-      return true
-    case 0x77:
       return true
     default: return false
     }
@@ -6331,6 +6219,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -6389,7 +6278,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         stack[top].listStart = scratchCount
-        stack[top].flags = (scratch[base + 0].flags >> 10) & 0xFF
+        stack[top].flags = (scratch[base + 0].flags >> 9) & 31
         state = 2
       case 2:
         if stack[top].flags > 0 {
@@ -6403,6 +6292,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -6417,8 +6307,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         if scratch[base + 1].flags & 1 != 0 {
           guard scratch[base + 0].flags & 4 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         }
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -6676,7 +6566,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 3
       case 3:
         stack[top].place = 4
-        try glPushFrame(try glChoose_builtin_type_4())
+        try glPushFrame(try glChoose_builtin_vector_element())
         return nil
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
@@ -6689,8 +6579,85 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// class-or-protocol-constraint (production 21)
+  /// builtin-vector-element (production 21)
   private mutating func glStep_21() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_NATURAL_ZERO() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 3
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// builtin-vector-element (production 22)
+  private mutating func glStep_22() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("f") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_NATURAL_ZERO() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 3
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// builtin-vector-element (production 23)
+  private mutating func glStep_23() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("p") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// class-or-protocol-constraint (production 24)
+  private mutating func glStep_24() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6710,9 +6677,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         result.flags |= 8
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -6723,8 +6690,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// class-or-protocol-constraint (production 22)
-  private mutating func glStep_22() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// class-or-protocol-constraint (production 25)
+  private mutating func glStep_25() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6744,18 +6711,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 2
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 128 != 0 || scratch[base + 0].flags & 8 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 256 != 0 || scratch[base + 0].flags & 8 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         if !(scratch[base + 1].kind != .none) {
-          result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-          result.flags |= scratch[base + 0].flags & 1023
+          result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+          result.flags |= scratch[base + 0].flags & 511
         }
         if scratch[base + 1].kind != .none {
-          result.flags |= 128
+          result.flags |= 256
         }
         if scratch[base + 1].kind != .none {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
         if scratch[base + 1].kind != .none {
           try appendSubstitution(result)
@@ -6769,8 +6736,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// class-or-protocol-constraint (production 23)
-  private mutating func glStep_23() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// class-or-protocol-constraint (production 26)
+  private mutating func glStep_26() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6782,8 +6749,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -6793,8 +6760,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constant-propagation (production 24)
-  private mutating func glStep_24() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constant-propagation (production 27)
+  private mutating func glStep_27() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6804,9 +6771,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("fr") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_identifier())
-        return nil
+        guard let token = try glToken_SPECIALIZATION_NAME() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
       case 2:
         guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 3
@@ -6821,8 +6788,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constant-propagation (production 25)
-  private mutating func glStep_25() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constant-propagation (production 28)
+  private mutating func glStep_28() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6832,9 +6799,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_identifier())
-        return nil
+        guard let token = try glToken_SPECIALIZATION_NAME() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
       case 2:
         guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 3
@@ -6849,8 +6816,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constant-propagation (production 26)
-  private mutating func glStep_26() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constant-propagation (production 29)
+  private mutating func glStep_29() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6877,8 +6844,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constant-propagation (production 27)
-  private mutating func glStep_27() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constant-propagation (production 30)
+  private mutating func glStep_30() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6905,8 +6872,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constant-propagation (production 28)
-  private mutating func glStep_28() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constant-propagation (production 31)
+  private mutating func glStep_31() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6940,8 +6907,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constrained-type (production 29)
-  private mutating func glStep_29() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constrained-type (production 32)
+  private mutating func glStep_32() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6965,8 +6932,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constrained-type (production 30)
-  private mutating func glStep_30() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constrained-type (production 33)
+  private mutating func glStep_33() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -6990,8 +6957,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// constrained-type (production 31)
-  private mutating func glStep_31() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// constrained-type (production 34)
+  private mutating func glStep_34() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7012,8 +6979,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// context (production 32)
-  private mutating func glStep_32() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// context (production 35)
+  private mutating func glStep_35() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7028,8 +6995,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7039,8 +7006,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// context (production 33)
-  private mutating func glStep_33() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// context (production 36)
+  private mutating func glStep_36() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7055,7 +7022,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7065,8 +7032,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// context (production 34)
-  private mutating func glStep_34() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// context (production 37)
+  private mutating func glStep_37() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7081,8 +7048,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7092,8 +7059,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// context-rest (production 35)
-  private mutating func glStep_35() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// context-rest (production 38)
+  private mutating func glStep_38() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7113,7 +7080,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7123,8 +7090,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// context-rest (production 36)
-  private mutating func glStep_36() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// context-rest (production 39)
+  private mutating func glStep_39() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7148,92 +7115,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// context-rest (production 37)
-  private mutating func glStep_37() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_bound_generic_type())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        let o1 = scratch[base + 0]
-          result = o1
-          result.flags = 0
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// context-rest (production 38)
-  private mutating func glStep_38() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("Z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_entity_kind())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// context-rest (production 39)
-  private mutating func glStep_39() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_function_entity())
-        return nil
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7251,14 +7133,20 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_variable_entity())
-        return nil
+        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_bound_generic_type())
+        return nil
+      case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-          throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        let o1 = scratch[base + 0]
+          result = o1
+          result.flags = 0
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 2
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7276,14 +7164,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_initializer_entity())
-        return nil
+        guard consume("Z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_static_kind())
+        return nil
+      case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7302,15 +7194,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_nominal_type_declaration())
+        try glPushFrame(try glChoose_function_entity())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        let o1 = scratch[base + 0]
-          result = o1
-          result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+          throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7329,15 +7219,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_module_name())
+        try glPushFrame(try glChoose_variable_entity())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        let o1 = scratch[base + 0]
-          result = o1
-          result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+          throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7347,8 +7235,87 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// decl-name (production 44)
+  /// context-rest (production 44)
   private mutating func glStep_44() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_initializer_entity())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// context-rest (production 45)
+  private mutating func glStep_45() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_nominal_type_declaration())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        let o1 = scratch[base + 0]
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// context-rest (production 46)
+  private mutating func glStep_46() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_module_name())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        let o1 = scratch[base + 0]
+          result = o1
+          result.flags = 0
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// decl-name (production 47)
+  private mutating func glStep_47() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7358,7 +7325,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("L") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard let token = try glToken_INDEX_NUMBER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
         state = 2
       case 2:
@@ -7381,8 +7348,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// decl-name (production 45)
-  private mutating func glStep_45() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// decl-name (production 48)
+  private mutating func glStep_48() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7415,8 +7382,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// decl-name (production 46)
-  private mutating func glStep_46() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// decl-name (production 49)
+  private mutating func glStep_49() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7440,8 +7407,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// dependent-member-name (production 47)
-  private mutating func glStep_47() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// dependent-member-name (production 50)
+  private mutating func glStep_50() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7454,8 +7421,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         guard scratch[base + 0].flags & 2 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7465,26 +7432,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// dependent-member-name (production 48)
-  private mutating func glStep_48() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// dependent-member-name (production 51)
+  private mutating func glStep_51() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        if glStarts_dependent_member_name_6() {
-          stack[top].place = 1
-          try glPushFrame(try glChoose_dependent_member_name_6())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
+        guard consume("P") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_identifier())
+        try glPushFrame(try glChoose_protocol_name())
         return nil
       case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_identifier())
+        return nil
+      case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         result.flags |= 2
         try appendSubstitution(result)
@@ -7497,26 +7463,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// dependent-type (production 49)
-  private mutating func glStep_49() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// dependent-member-name (production 52)
+  private mutating func glStep_52() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
+        stack[top].place = 1
+        try glPushFrame(try glChoose_identifier())
+        return nil
       case 1:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 2
-      case 2:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 3
-      case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 2
+        try appendSubstitution(result)
         scratchCount = base
         depth -= 1
         return result
@@ -7526,15 +7487,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// dependent-type (production 50)
-  private mutating func glStep_50() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// dependent-type (production 53)
+  private mutating func glStep_53() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard let token = try glToken_GENERIC_PARAMETER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
         state = 1
       case 1:
@@ -7548,8 +7509,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// dependent-type (production 51)
-  private mutating func glStep_51() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// dependent-type (production 54)
+  private mutating func glStep_54() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7574,8 +7535,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// differentiability (production 52)
-  private mutating func glStep_52() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// differentiability (production 55)
+  private mutating func glStep_55() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7595,8 +7556,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// differentiability (production 53)
-  private mutating func glStep_53() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// differentiability (production 56)
+  private mutating func glStep_56() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7616,8 +7577,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// differentiability (production 54)
-  private mutating func glStep_54() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// differentiability (production 57)
+  private mutating func glStep_57() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7637,8 +7598,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// differentiability (production 55)
-  private mutating func glStep_55() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// differentiability (production 58)
+  private mutating func glStep_58() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7658,50 +7619,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// directness (production 56)
-  private mutating func glStep_56() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// directness (production 57)
-  private mutating func glStep_57() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// entity (production 58)
-  private mutating func glStep_58() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// entity (production 59)
+  private mutating func glStep_59() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7712,13 +7631,13 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_entity_kind())
+        try glPushFrame(try glChoose_static_kind())
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -7728,31 +7647,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// entity (production 59)
-  private mutating func glStep_59() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_entity_kind())
-        return nil
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// entity-kind (production 60)
+  /// entity (production 60)
   private mutating func glStep_60() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
@@ -7761,12 +7656,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_function_entity())
+        try glPushFrame(try glChoose_entity_kind())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7785,12 +7680,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_variable_entity())
+        try glPushFrame(try glChoose_static_entity_kind())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7809,12 +7704,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_subscript_entity())
+        try glPushFrame(try glChoose_nominal_type())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7824,7 +7719,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// entity-kind (production 63)
+  /// fn-async (production 63)
   private mutating func glStep_63() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
@@ -7832,13 +7727,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_initializer_entity())
-        return nil
+        guard consume("Z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7848,7 +7740,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// entity-kind (production 64)
+  /// fn-sendable (production 64)
   private mutating func glStep_64() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
@@ -7856,13 +7748,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_nominal_type())
-        return nil
+        guard consume("y") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7872,8 +7761,29 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-entity (production 65)
+  /// fn-throws (production 65)
   private mutating func glStep_65() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-entity (production 66)
+  private mutating func glStep_66() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7893,42 +7803,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         if scratch[base + 1].flags & 64 != 0 {
-          result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+          result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         }
-        if scratch[base + 1].flags & 256 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if scratch[base + 1].flags & 128 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
-        if scratch[base + 1].flags & 512 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if scratch[base + 1].flags & 192 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 2
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-name (production 66)
-  private mutating func glStep_66() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_special_name())
-        return nil
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
         scratchCount = base
         depth -= 1
         return result
@@ -7947,12 +7833,12 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_wrapped_name())
+        try glPushFrame(try glChoose_special_name())
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -7964,6 +7850,30 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
 
   /// function-name (production 68)
   private mutating func glStep_68() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_wrapped_name())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-name (production 69)
+  private mutating func glStep_69() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -7989,8 +7899,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-signature-param (production 69)
-  private mutating func glStep_69() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// function-signature-param (production 70)
+  private mutating func glStep_70() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8010,8 +7920,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-signature-param (production 70)
-  private mutating func glStep_70() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// function-signature-param (production 71)
+  private mutating func glStep_71() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8026,6 +7936,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -8035,8 +7947,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-signature-param (production 71)
-  private mutating func glStep_71() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// function-signature-param (production 72)
+  private mutating func glStep_72() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8046,9 +7958,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("cl") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_identifier())
-        return nil
+        guard let token = try glToken_SPECIALIZATION_NAME() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
       case 2:
         stack[top].listStart = scratchCount
         state = 3
@@ -8063,6 +7975,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -8082,27 +7995,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-signature-param (production 72)
-  private mutating func glStep_72() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("i_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
   /// function-signature-param (production 73)
   private mutating func glStep_73() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
@@ -8111,7 +8003,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("k_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("i_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
@@ -8132,7 +8024,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("r_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("k_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
@@ -8153,36 +8045,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("r_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_function_signature_param_9() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_function_signature_param_9())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 2
-      case 2:
-        if glStarts_function_signature_param_11() {
-          stack[top].place = 3
-          try glPushFrame(try glChoose_function_signature_param_11())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 3
-      case 3:
-        if glStarts_function_signature_param_13() {
-          stack[top].place = 4
-          try glPushFrame(try glChoose_function_signature_param_13())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 4
-      case 4:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 5
-      case 5:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -8201,28 +8066,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("d_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_function_signature_param_15() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_function_signature_param_15())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 2
-      case 2:
-        if glStarts_function_signature_param_17() {
-          stack[top].place = 3
-          try glPushFrame(try glChoose_function_signature_param_17())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 3
-      case 3:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 4
-      case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -8241,20 +8087,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("g_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_function_signature_param_19() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_function_signature_param_19())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 2
-      case 2:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 3
-      case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -8273,12 +8108,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("o_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 2
-      case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -8289,7 +8121,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-type (production 79)
+  /// function-signature-param (production 79)
   private mutating func glStep_79() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
@@ -8297,41 +8129,293 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     while true {
       switch state {
       case 0:
-        if glStarts_function_type_21() {
+        guard consume("s_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 80)
+  private mutating func glStep_80() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("dg_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 81)
+  private mutating func glStep_81() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("do_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 82)
+  private mutating func glStep_82() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("ds_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 83)
+  private mutating func glStep_83() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("go_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 84)
+  private mutating func glStep_84() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("gs_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 85)
+  private mutating func glStep_85() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("os_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 86)
+  private mutating func glStep_86() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("dgo_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 87)
+  private mutating func glStep_87() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("dgs_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 88)
+  private mutating func glStep_88() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("dos_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 89)
+  private mutating func glStep_89() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("gos_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-signature-param (production 90)
+  private mutating func glStep_90() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("dgos_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// function-type (production 91)
+  private mutating func glStep_91() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        if glStarts_fn_throws() {
           stack[top].place = 1
-          try glPushFrame(try glChoose_function_type_21())
+          try glPushFrame(try glChoose_fn_throws())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 1
       case 1:
-        if glStarts_function_type_23() {
+        if glStarts_fn_sendable() {
           stack[top].place = 2
-          try glPushFrame(try glChoose_function_type_23())
+          try glPushFrame(try glChoose_fn_sendable())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 2
       case 2:
-        if glStarts_function_type_25() {
+        if glStarts_fn_async() {
           stack[top].place = 3
-          try glPushFrame(try glChoose_function_type_25())
+          try glPushFrame(try glChoose_fn_async())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
       case 3:
-        if glStarts_function_type_27() {
+        if glStarts_function_type_9() {
           stack[top].place = 4
-          try glPushFrame(try glChoose_function_type_27())
+          try glPushFrame(try glChoose_function_type_9())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 4
       case 4:
-        if glStarts_function_type_29() {
+        if glStarts_function_type_11() {
           stack[top].place = 5
-          try glPushFrame(try glChoose_function_type_29())
+          try glPushFrame(try glChoose_function_type_11())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -8374,80 +8458,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-parameter-count (production 80)
-  private mutating func glStep_80() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// generic-parameter-count (production 81)
-  private mutating func glStep_81() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// generic-parameter-index (production 82)
-  private mutating func glStep_82() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 2
-      case 2:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 3
-      case 3:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// generic-parameter-index (production 83)
-  private mutating func glStep_83() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// generic-parameter-index (production 92)
+  private mutating func glStep_92() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8467,15 +8479,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-parameter-index (production 84)
-  private mutating func glStep_84() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// generic-parameter-index (production 93)
+  private mutating func glStep_93() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard let token = try glToken_GENERIC_PARAMETER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
         state = 1
       case 1:
@@ -8489,8 +8501,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-requirement (production 85)
-  private mutating func glStep_85() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// generic-requirement (production 94)
+  private mutating func glStep_94() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8515,20 +8527,92 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-signature (production 86)
-  private mutating func glStep_86() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// generic-signature (production 95)
+  private mutating func glStep_95() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        stack[top].listStart = scratchCount
+        guard let token = try glToken_GENERIC_PARAMETER_COUNTS() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
         state = 1
       case 1:
-        if glStarts_generic_parameter_count() {
-          stack[top].place = 1
-          try glPushFrame(try glChoose_generic_parameter_count())
+        stack[top].place = 2
+        try glPushFrame(try glChoose_generic_signature_end())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// generic-signature (production 96)
+  private mutating func glStep_96() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_generic_signature_end())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// generic-signature-end (production 97)
+  private mutating func glStep_97() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// generic-signature-end (production 98)
+  private mutating func glStep_98() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("R") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].listStart = scratchCount
+        state = 2
+      case 2:
+        if glStarts_generic_requirement() {
+          stack[top].place = 2
+          try glPushFrame(try glChoose_generic_requirement())
           return nil
         }
         let loopBase = stack[top].listStart
@@ -8536,18 +8620,11 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
         try collect(list)
-        state = 2
-      case 2:
-        if glStarts_generic_signature_33() {
-          stack[top].place = 3
-          try glPushFrame(try glChoose_generic_signature_33())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
         state = 3
       case 3:
         guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
@@ -8563,8 +8640,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-specialization-param (production 87)
-  private mutating func glStep_87() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// generic-specialization-param (production 99)
+  private mutating func glStep_99() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8588,6 +8665,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -8607,8 +8685,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// identifier (production 88)
-  private mutating func glStep_88() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// identifier (production 100)
+  private mutating func glStep_100() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8632,8 +8710,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// identifier (production 89)
-  private mutating func glStep_89() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// identifier (production 101)
+  private mutating func glStep_101() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8658,8 +8736,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// identifier (production 90)
-  private mutating func glStep_90() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// identifier (production 102)
+  private mutating func glStep_102() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8684,8 +8762,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// identifier (production 91)
-  private mutating func glStep_91() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// identifier (production 103)
+  private mutating func glStep_103() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8710,15 +8788,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-c-convention (production 92)
-  private mutating func glStep_92() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-async (production 104)
+  private mutating func glStep_104() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard consume("b") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("H") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
@@ -8731,92 +8809,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-c-convention (production 93)
-  private mutating func glStep_93() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("c") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-c-convention (production 94)
-  private mutating func glStep_94() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("m") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-c-convention (production 95)
-  private mutating func glStep_95() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("O") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-c-convention (production 96)
-  private mutating func glStep_96() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("w") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-callee-convention (production 97)
-  private mutating func glStep_97() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-callee-convention (production 105)
+  private mutating func glStep_105() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8836,8 +8830,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-callee-convention (production 98)
-  private mutating func glStep_98() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-callee-convention (production 106)
+  private mutating func glStep_106() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8857,8 +8851,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-callee-convention (production 99)
-  private mutating func glStep_99() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-callee-convention (production 107)
+  private mutating func glStep_107() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8878,8 +8872,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-callee-convention (production 100)
-  private mutating func glStep_100() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-callee-convention (production 108)
+  private mutating func glStep_108() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8899,8 +8893,113 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-function-type (production 101)
-  private mutating func glStep_101() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-function-convention (production 109)
+  private mutating func glStep_109() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("Cb") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-function-convention (production 110)
+  private mutating func glStep_110() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("Cc") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-function-convention (production 111)
+  private mutating func glStep_111() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("Cm") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-function-convention (production 112)
+  private mutating func glStep_112() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("CO") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-function-convention (production 113)
+  private mutating func glStep_113() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("Cw") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-function-type (production 114)
+  private mutating func glStep_114() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -8911,33 +9010,33 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_impl_callee_convention())
         return nil
       case 1:
-        if glStarts_impl_function_type_36() {
+        if glStarts_impl_function_convention() {
           stack[top].place = 2
-          try glPushFrame(try glChoose_impl_function_type_36())
+          try glPushFrame(try glChoose_impl_function_convention())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 2
       case 2:
-        if glStarts_impl_function_type_38() {
+        if glStarts_impl_sendable() {
           stack[top].place = 3
-          try glPushFrame(try glChoose_impl_function_type_38())
+          try glPushFrame(try glChoose_impl_sendable())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
       case 3:
-        if glStarts_impl_function_type_40() {
+        if glStarts_impl_async() {
           stack[top].place = 4
-          try glPushFrame(try glChoose_impl_function_type_40())
+          try glPushFrame(try glChoose_impl_async())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 4
       case 4:
-        if glStarts_impl_function_type_43() {
+        if glStarts_impl_generics() {
           stack[top].place = 5
-          try glPushFrame(try glChoose_impl_function_type_43())
+          try glPushFrame(try glChoose_impl_generics())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -8959,6 +9058,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -8981,6 +9081,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -9000,8 +9101,58 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-parameter (production 102)
-  private mutating func glStep_102() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-generics (production 115)
+  private mutating func glStep_115() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_generic_signature())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-generics (production 116)
+  private mutating func glStep_116() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_generic_signature())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter (production 117)
+  private mutating func glStep_117() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9009,7 +9160,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_impl_parameter_47())
+        try glPushFrame(try glChoose_impl_parameter_convention())
         return nil
       case 1:
         stack[top].place = 2
@@ -9026,24 +9177,171 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// impl-result (production 103)
-  private mutating func glStep_103() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-parameter-convention (production 118)
+  private mutating func glStep_118() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        if glStarts_impl_result_48() {
-          stack[top].place = 1
-          try glPushFrame(try glChoose_impl_result_48())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
+        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter-convention (production 119)
+  private mutating func glStep_119() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter-convention (production 120)
+  private mutating func glStep_120() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("e") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter-convention (production 121)
+  private mutating func glStep_121() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter-convention (production 122)
+  private mutating func glStep_122() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-parameter-convention (production 123)
+  private mutating func glStep_123() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result (production 124)
+  private mutating func glStep_124() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_impl_result_convention())
+        return nil
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result (production 125)
+  private mutating func glStep_125() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_impl_result_50())
+        try glPushFrame(try glChoose_impl_result_convention())
         return nil
       case 2:
         stack[top].place = 3
@@ -9060,8 +9358,134 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// initializer-entity (production 104)
-  private mutating func glStep_104() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// impl-result-convention (production 126)
+  private mutating func glStep_126() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("a") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result-convention (production 127)
+  private mutating func glStep_127() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result-convention (production 128)
+  private mutating func glStep_128() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("D") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result-convention (production 129)
+  private mutating func glStep_129() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-result-convention (production 130)
+  private mutating func glStep_130() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// impl-sendable (production 131)
+  private mutating func glStep_131() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("h") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// initializer-entity (production 132)
+  private mutating func glStep_132() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9080,15 +9504,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 512 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if !(scratch[base + 1].flags & 192 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
-        if scratch[base + 1].flags & 512 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if scratch[base + 1].flags & 192 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 2
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
         scratchCount = base
         depth -= 1
@@ -9099,8 +9523,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// initializer-name (production 105)
-  private mutating func glStep_105() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// initializer-name (production 133)
+  private mutating func glStep_133() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9112,8 +9536,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -9123,8 +9547,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// initializer-name (production 106)
-  private mutating func glStep_106() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// initializer-name (production 134)
+  private mutating func glStep_134() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9136,8 +9560,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -9147,8 +9571,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// initializer-name (production 107)
-  private mutating func glStep_107() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// initializer-name (production 135)
+  private mutating func glStep_135() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9163,7 +9587,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 2
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -9173,8 +9597,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// initializer-name (production 108)
-  private mutating func glStep_108() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// initializer-name (production 136)
+  private mutating func glStep_136() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9185,7 +9609,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -9195,8 +9619,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 109)
-  private mutating func glStep_109() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 137)
+  private mutating func glStep_137() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9216,8 +9640,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 110)
-  private mutating func glStep_110() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 138)
+  private mutating func glStep_138() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9237,8 +9661,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 111)
-  private mutating func glStep_111() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 139)
+  private mutating func glStep_139() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9258,8 +9682,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 112)
-  private mutating func glStep_112() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 140)
+  private mutating func glStep_140() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9279,8 +9703,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 113)
-  private mutating func glStep_113() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 141)
+  private mutating func glStep_141() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9300,8 +9724,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 114)
-  private mutating func glStep_114() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 142)
+  private mutating func glStep_142() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9332,8 +9756,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 115)
-  private mutating func glStep_115() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 143)
+  private mutating func glStep_143() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9357,8 +9781,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 116)
-  private mutating func glStep_116() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 144)
+  private mutating func glStep_144() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9389,8 +9813,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 117)
-  private mutating func glStep_117() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 145)
+  private mutating func glStep_145() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9414,8 +9838,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// layout-constraint (production 118)
-  private mutating func glStep_118() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// layout-constraint (production 146)
+  private mutating func glStep_146() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9439,8 +9863,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 119)
-  private mutating func glStep_119() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 147)
+  private mutating func glStep_147() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9465,8 +9889,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 120)
-  private mutating func glStep_120() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 148)
+  private mutating func glStep_148() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9491,8 +9915,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 121)
-  private mutating func glStep_121() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 149)
+  private mutating func glStep_149() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9517,8 +9941,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 122)
-  private mutating func glStep_122() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 150)
+  private mutating func glStep_150() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9543,8 +9967,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 123)
-  private mutating func glStep_123() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 151)
+  private mutating func glStep_151() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9569,8 +9993,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 124)
-  private mutating func glStep_124() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 152)
+  private mutating func glStep_152() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9595,8 +10019,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 125)
-  private mutating func glStep_125() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 153)
+  private mutating func glStep_153() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9621,8 +10045,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 126)
-  private mutating func glStep_126() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 154)
+  private mutating func glStep_154() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9647,33 +10071,25 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 127)
-  private mutating func glStep_127() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 155)
+  private mutating func glStep_155() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard consume("PA") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("PAo") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_legacy_global_51() {
+        if glStarts_partial_apply_target() {
           stack[top].place = 2
-          try glPushFrame(try glChoose_legacy_global_51())
+          try glPushFrame(try glChoose_partial_apply_target())
           return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 2
       case 2:
-        if glStarts_legacy_global_53() {
-          stack[top].place = 3
-          try glPushFrame(try glChoose_legacy_global_53())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 3
-      case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
         scratchCount = base
@@ -9685,8 +10101,38 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 128)
-  private mutating func glStep_128() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 156)
+  private mutating func glStep_156() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("PA") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        if glStarts_partial_apply_target() {
+          stack[top].place = 2
+          try glPushFrame(try glChoose_partial_apply_target())
+          return nil
+        }
+        try collect(_Demangler.Entry.absent)
+        state = 2
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 157)
+  private mutating func glStep_157() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9713,25 +10159,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 129)
-  private mutating func glStep_129() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 158)
+  private mutating func glStep_158() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard consume("w") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("wal") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        guard let token = try glToken_VALUE_WITNESS() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 2
-      case 2:
-        stack[top].place = 3
+        stack[top].place = 2
         try glPushFrame(try glChoose_type())
         return nil
-      case 3:
+      case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
         scratchCount = base
@@ -9743,8 +10185,606 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 130)
-  private mutating func glStep_130() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 159)
+  private mutating func glStep_159() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wca") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 160)
+  private mutating func glStep_160() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wta") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 161)
+  private mutating func glStep_161() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wde") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 162)
+  private mutating func glStep_162() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wxx") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 163)
+  private mutating func glStep_163() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wXX") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 164)
+  private mutating func glStep_164() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wXx") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 165)
+  private mutating func glStep_165() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wCP") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 166)
+  private mutating func glStep_166() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wCp") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 167)
+  private mutating func glStep_167() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wcp") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 168)
+  private mutating func glStep_168() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wTk") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 169)
+  private mutating func glStep_169() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wtk") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 170)
+  private mutating func glStep_170() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wpr") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 171)
+  private mutating func glStep_171() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wTK") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 172)
+  private mutating func glStep_172() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wCc") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 173)
+  private mutating func glStep_173() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wTt") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 174)
+  private mutating func glStep_174() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wtT") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 175)
+  private mutating func glStep_175() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wxs") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 176)
+  private mutating func glStep_176() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wxg") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 177)
+  private mutating func glStep_177() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wug") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 178)
+  private mutating func glStep_178() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wup") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 179)
+  private mutating func glStep_179() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wui") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 180)
+  private mutating func glStep_180() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wet") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 181)
+  private mutating func glStep_181() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("wst") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 182)
+  private mutating func glStep_182() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9769,25 +10809,21 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 131)
-  private mutating func glStep_131() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 183)
+  private mutating func glStep_183() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        guard consume("Wv") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard consume("Wvd") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_directness())
-        return nil
-      case 2:
-        stack[top].place = 3
         try glPushFrame(try glChoose_entity())
         return nil
-      case 3:
+      case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
         scratchCount = base
@@ -9799,8 +10835,34 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 132)
-  private mutating func glStep_132() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 184)
+  private mutating func glStep_184() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("Wvi") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_entity())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+          throw _Demangler.DemangleError.unsupported(position: position)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// legacy-global (production 185)
+  private mutating func glStep_185() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9825,8 +10887,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 133)
-  private mutating func glStep_133() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 186)
+  private mutating func glStep_186() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9851,8 +10913,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 134)
-  private mutating func glStep_134() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 187)
+  private mutating func glStep_187() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9877,8 +10939,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 135)
-  private mutating func glStep_135() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 188)
+  private mutating func glStep_188() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9907,8 +10969,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 136)
-  private mutating func glStep_136() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 189)
+  private mutating func glStep_189() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9937,8 +10999,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 137)
-  private mutating func glStep_137() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 190)
+  private mutating func glStep_190() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9963,8 +11025,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 138)
-  private mutating func glStep_138() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 191)
+  private mutating func glStep_191() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -9993,8 +11055,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 139)
-  private mutating func glStep_139() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 192)
+  private mutating func glStep_192() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10027,8 +11089,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 140)
-  private mutating func glStep_140() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 193)
+  private mutating func glStep_193() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10053,8 +11115,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 141)
-  private mutating func glStep_141() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 194)
+  private mutating func glStep_194() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10079,8 +11141,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 142)
-  private mutating func glStep_142() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 195)
+  private mutating func glStep_195() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10109,8 +11171,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-global (production 143)
-  private mutating func glStep_143() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-global (production 196)
+  private mutating func glStep_196() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10132,8 +11194,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 144)
-  private mutating func glStep_144() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 197)
+  private mutating func glStep_197() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10147,11 +11209,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10169,8 +11230,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 145)
-  private mutating func glStep_145() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 198)
+  private mutating func glStep_198() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10184,11 +11245,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10206,8 +11266,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 146)
-  private mutating func glStep_146() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 199)
+  private mutating func glStep_199() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10221,11 +11281,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10243,8 +11302,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 147)
-  private mutating func glStep_147() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 200)
+  private mutating func glStep_200() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10258,11 +11317,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10280,8 +11338,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 148)
-  private mutating func glStep_148() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 201)
+  private mutating func glStep_201() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10295,11 +11353,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10317,8 +11374,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 149)
-  private mutating func glStep_149() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 202)
+  private mutating func glStep_202() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10332,11 +11389,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 2:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 3
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 3
@@ -10354,8 +11410,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-name (production 150)
-  private mutating func glStep_150() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-name (production 203)
+  private mutating func glStep_203() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10372,9 +11428,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         stack[top].listStart = scratchCount
         state = 3
       case 3:
-        if glStarts_legacy_name_61() {
+        if glStarts_specialization_tail() {
           stack[top].place = 3
-          try glPushFrame(try glChoose_legacy_name_61())
+          try glPushFrame(try glChoose_specialization_tail())
           return nil
         }
         let loopBase = stack[top].listStart
@@ -10382,6 +11438,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -10395,11 +11452,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         try glPushFrame(try glChoose_legacy_global())
         return nil
       case 6:
-        if glIsFirst_UNMANGLED_SUFFIX() {
-          guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-          try collect(token)
-          state = 7
-          continue
+        if glStarts_unmangled_suffix() {
+          stack[top].place = 7
+          try glPushFrame(try glChoose_unmangled_suffix())
+          return nil
         }
         try collect(_Demangler.Entry.absent)
         state = 7
@@ -10415,8 +11471,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// legacy-type-name (production 151)
-  private mutating func glStep_151() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// legacy-type-name (production 204)
+  private mutating func glStep_204() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10443,8 +11499,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// metatype-representation (production 152)
-  private mutating func glStep_152() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// metatype-representation (production 205)
+  private mutating func glStep_205() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10464,8 +11520,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// metatype-representation (production 153)
-  private mutating func glStep_153() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// metatype-representation (production 206)
+  private mutating func glStep_206() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10485,8 +11541,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// metatype-representation (production 154)
-  private mutating func glStep_154() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// metatype-representation (production 207)
+  private mutating func glStep_207() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10506,8 +11562,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// module (production 155)
-  private mutating func glStep_155() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// module (production 208)
+  private mutating func glStep_208() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10522,7 +11578,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -10532,8 +11588,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// module (production 156)
-  private mutating func glStep_156() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// module (production 209)
+  private mutating func glStep_209() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10549,8 +11605,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result = o1
           result.flags = 0
         guard scratch[base + 0].flags & 32 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10560,8 +11616,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// module (production 157)
-  private mutating func glStep_157() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// module (production 210)
+  private mutating func glStep_210() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10576,8 +11632,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10587,8 +11643,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// module-name (production 158)
-  private mutating func glStep_158() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// module-name (production 211)
+  private mutating func glStep_211() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10605,7 +11661,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10616,8 +11672,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// module-name (production 159)
-  private mutating func glStep_159() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// module-name (production 212)
+  private mutating func glStep_212() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10634,7 +11690,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10645,8 +11701,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// nominal-type (production 160)
-  private mutating func glStep_160() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// nominal-type (production 213)
+  private mutating func glStep_213() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10661,8 +11717,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10672,8 +11728,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// nominal-type (production 161)
-  private mutating func glStep_161() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// nominal-type (production 214)
+  private mutating func glStep_214() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10688,8 +11744,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10699,8 +11755,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// nominal-type-declaration (production 162)
-  private mutating func glStep_162() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// nominal-type-declaration (production 215)
+  private mutating func glStep_215() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10715,8 +11771,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10726,8 +11782,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// nominal-type-declaration (production 163)
-  private mutating func glStep_163() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// nominal-type-declaration (production 216)
+  private mutating func glStep_216() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10751,10 +11807,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.protocolType(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 128
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        result.flags |= 256
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10765,8 +11821,33 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// protocol-conformance (production 164)
-  private mutating func glStep_164() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// partial-apply-target (production 217)
+  private mutating func glStep_217() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("__T") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_legacy_global())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// protocol-conformance (production 218)
+  private mutating func glStep_218() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10795,8 +11876,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// protocol-name (production 165)
-  private mutating func glStep_165() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// protocol-name (production 219)
+  private mutating func glStep_219() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10826,18 +11907,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         }
-        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 128 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        guard scratch[base + 0].flags & 32 != 0 || scratch[base + 0].flags & 256 != 0 else { throw _Demangler.DemangleError.badSubstitution(position: position) }
         if !(scratch[base + 1].kind != .none) {
-          result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-          result.flags |= scratch[base + 0].flags & 1023
+          result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+          result.flags |= scratch[base + 0].flags & 511
         }
         if scratch[base + 1].kind != .none {
-          result.flags |= 128
+          result.flags |= 256
         }
         if scratch[base + 1].kind != .none {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
         if scratch[base + 1].kind != .none {
           try appendSubstitution(result)
@@ -10851,8 +11932,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// protocol-name (production 166)
-  private mutating func glStep_166() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// protocol-name (production 220)
+  private mutating func glStep_220() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10867,8 +11948,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -10878,8 +11959,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// protocol-name-direct (production 167)
-  private mutating func glStep_167() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// protocol-name-direct (production 221)
+  private mutating func glStep_221() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10898,8 +11979,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.`protocol`(parent: try need(context.builder.module(name: staticName("Swift"))), name: try glDeclName(o1)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 128
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags |= 256
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10910,8 +11991,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// protocol-name-direct (production 168)
-  private mutating func glStep_168() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// protocol-name-direct (production 222)
+  private mutating func glStep_222() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -10932,10 +12013,10 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.`protocol`(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        result.flags |= 128
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        result.flags |= 256
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -10946,30 +12027,29 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// reabstract-signature (production 169)
-  private mutating func glStep_169() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// reabstract-signature (production 223)
+  private mutating func glStep_223() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        if glStarts_reabstract_signature_65() {
-          stack[top].place = 1
-          try glPushFrame(try glChoose_reabstract_signature_65())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
+        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_type())
+        try glPushFrame(try glChoose_generic_signature())
         return nil
       case 2:
         stack[top].place = 3
         try glPushFrame(try glChoose_type())
         return nil
       case 3:
+        stack[top].place = 4
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -10980,8 +12060,34 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// requirement-constraint (production 170)
-  private mutating func glStep_170() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// reabstract-signature (production 224)
+  private mutating func glStep_224() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// requirement-constraint (production 225)
+  private mutating func glStep_225() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11005,8 +12111,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// requirement-constraint (production 171)
-  private mutating func glStep_171() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// requirement-constraint (production 226)
+  private mutating func glStep_226() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11030,8 +12136,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// requirement-constraint (production 172)
-  private mutating func glStep_172() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// requirement-constraint (production 227)
+  private mutating func glStep_227() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11052,8 +12158,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 173)
-  private mutating func glStep_173() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 228)
+  private mutating func glStep_228() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11064,7 +12170,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11074,8 +12180,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 174)
-  private mutating func glStep_174() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 229)
+  private mutating func glStep_229() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11086,7 +12192,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11096,8 +12202,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 175)
-  private mutating func glStep_175() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 230)
+  private mutating func glStep_230() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11108,7 +12214,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11118,8 +12224,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 176)
-  private mutating func glStep_176() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 231)
+  private mutating func glStep_231() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11130,7 +12236,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11140,8 +12246,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 177)
-  private mutating func glStep_177() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 232)
+  private mutating func glStep_232() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11152,7 +12258,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         state = 1
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11162,8 +12268,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 178)
-  private mutating func glStep_178() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 233)
+  private mutating func glStep_233() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11178,7 +12284,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11188,8 +12294,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 179)
-  private mutating func glStep_179() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 234)
+  private mutating func glStep_234() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11204,7 +12310,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11214,19 +12320,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name (production 180)
-  private mutating func glStep_180() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 235)
+  private mutating func glStep_235() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_special_name_67())
-        return nil
+        guard consume("U") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
-        guard let token = try glToken_INDEX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        guard let token = try glToken_INDEX_NUMBER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
         state = 2
       case 2:
@@ -11235,7 +12340,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 256
+        result.flags |= 128
         scratchCount = base
         depth -= 1
         return result
@@ -11245,35 +12350,56 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// specialization (production 181)
-  private mutating func glStep_181() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// special-name (production 236)
+  private mutating func glStep_236() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_specialization_68())
-        return nil
+        guard consume("u") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
-        if glStarts_specialization_69() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_specialization_69())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
+        guard let token = try glToken_INDEX_NUMBER() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
         state = 2
       case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 128
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// specialization (production 237)
+  private mutating func glStep_237() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
         guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
         state = 3
       case 3:
-        stack[top].listStart = scratchCount
-        state = 4
-      case 4:
         if glStarts_generic_specialization_param() {
-          stack[top].place = 4
+          stack[top].place = 3
           try glPushFrame(try glChoose_generic_specialization_param())
           return nil
         }
@@ -11282,17 +12408,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
         try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 5
       case 5:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 6
-      case 6:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        tableCount = 0
+        tableCount = tableBase
         scratchCount = base
         depth -= 1
         return result
@@ -11302,8 +12429,155 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// specialization (production 182)
-  private mutating func glStep_182() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// specialization (production 238)
+  private mutating func glStep_238() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("gq") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
+        state = 3
+      case 3:
+        if glStarts_generic_specialization_param() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_generic_specialization_param())
+          return nil
+        }
+        let loopBase = stack[top].listStart
+        let loopCount = scratchCount - loopBase
+        var list = _Demangler.Entry(kind: glList, text: 0)
+        list.listStart = itemsCount
+        list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
+        var k = 0
+        while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
+        scratchCount = loopBase
+        try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 5
+      case 5:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        tableCount = tableBase
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// specialization (production 239)
+  private mutating func glStep_239() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
+        state = 3
+      case 3:
+        if glStarts_generic_specialization_param() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_generic_specialization_param())
+          return nil
+        }
+        let loopBase = stack[top].listStart
+        let loopCount = scratchCount - loopBase
+        var list = _Demangler.Entry(kind: glList, text: 0)
+        list.listStart = itemsCount
+        list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
+        var k = 0
+        while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
+        scratchCount = loopBase
+        try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 5
+      case 5:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        tableCount = tableBase
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// specialization (production 240)
+  private mutating func glStep_240() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("rq") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
+        state = 3
+      case 3:
+        if glStarts_generic_specialization_param() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_generic_specialization_param())
+          return nil
+        }
+        let loopBase = stack[top].listStart
+        let loopCount = scratchCount - loopBase
+        var list = _Demangler.Entry(kind: glList, text: 0)
+        list.listStart = itemsCount
+        list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
+        var k = 0
+        while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
+        scratchCount = loopBase
+        try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 5
+      case 5:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        tableCount = tableBase
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// specialization (production 241)
+  private mutating func glStep_241() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11313,23 +12587,15 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("f") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_specialization_72() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_specialization_72())
-          return nil
-        }
-        try collect(_Demangler.Entry.absent)
-        state = 2
-      case 2:
         guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
         state = 3
       case 3:
-        stack[top].listStart = scratchCount
-        state = 4
-      case 4:
         if glStarts_function_signature_param() {
-          stack[top].place = 4
+          stack[top].place = 3
           try glPushFrame(try glChoose_function_signature_param())
           return nil
         }
@@ -11338,17 +12604,18 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
         try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 5
       case 5:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 6
-      case 6:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        tableCount = 0
+        tableCount = tableBase
         scratchCount = base
         depth -= 1
         return result
@@ -11358,8 +12625,226 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// subscript-entity (production 183)
-  private mutating func glStep_183() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// specialization (production 242)
+  private mutating func glStep_242() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("fq") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        guard let token = try glToken_PASS_ID() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 2
+      case 2:
+        stack[top].listStart = scratchCount
+        state = 3
+      case 3:
+        if glStarts_function_signature_param() {
+          stack[top].place = 3
+          try glPushFrame(try glChoose_function_signature_param())
+          return nil
+        }
+        let loopBase = stack[top].listStart
+        let loopCount = scratchCount - loopBase
+        var list = _Demangler.Entry(kind: glList, text: 0)
+        list.listStart = itemsCount
+        list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
+        var k = 0
+        while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
+        scratchCount = loopBase
+        try collect(list)
+        state = 4
+      case 4:
+        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 5
+      case 5:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        tableCount = tableBase
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// specialization-tail (production 243)
+  private mutating func glStep_243() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("_TTS") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_specialization())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-entity-kind (production 244)
+  private mutating func glStep_244() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_function_entity())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-entity-kind (production 245)
+  private mutating func glStep_245() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_variable_entity())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-entity-kind (production 246)
+  private mutating func glStep_246() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_subscript_entity())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-entity-kind (production 247)
+  private mutating func glStep_247() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_initializer_entity())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-kind (production 248)
+  private mutating func glStep_248() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_static_entity_kind())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// static-kind (production 249)
+  private mutating func glStep_249() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_nominal_type())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// subscript-entity (production 250)
+  private mutating func glStep_250() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11374,19 +12859,19 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         stack[top].place = 3
-        try glPushFrame(try glChoose_function_name())
+        try glPushFrame(try glChoose_subscript_name())
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 512 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if !(scratch[base + 1].flags & 192 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
-        if scratch[base + 1].flags & 512 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if scratch[base + 1].flags & 192 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 2
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
         scratchCount = base
         depth -= 1
@@ -11397,8 +12882,83 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution (production 184)
-  private mutating func glStep_184() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// subscript-name (production 251)
+  private mutating func glStep_251() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_special_name())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// subscript-name (production 252)
+  private mutating func glStep_252() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_wrapped_name())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// subscript-name (production 253)
+  private mutating func glStep_253() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 64
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// substitution (production 254)
+  private mutating func glStep_254() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11416,8 +12976,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -11427,8 +12987,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 185)
-  private mutating func glStep_185() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 255)
+  private mutating func glStep_255() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11443,7 +13003,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11453,8 +13013,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 186)
-  private mutating func glStep_186() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 256)
+  private mutating func glStep_256() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11469,7 +13029,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 32
-        result.flags = (result.flags & ~(0xFF << 10)) | (0 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (0 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11479,8 +13039,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 187)
-  private mutating func glStep_187() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 257)
+  private mutating func glStep_257() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11495,7 +13055,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11505,8 +13065,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 188)
-  private mutating func glStep_188() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 258)
+  private mutating func glStep_258() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11521,7 +13081,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11531,8 +13091,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 189)
-  private mutating func glStep_189() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 259)
+  private mutating func glStep_259() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11547,7 +13107,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11557,8 +13117,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 190)
-  private mutating func glStep_190() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 260)
+  private mutating func glStep_260() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11573,7 +13133,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11583,8 +13143,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 191)
-  private mutating func glStep_191() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 261)
+  private mutating func glStep_261() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11599,7 +13159,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11609,8 +13169,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 192)
-  private mutating func glStep_192() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 262)
+  private mutating func glStep_262() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11625,7 +13185,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11635,8 +13195,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 193)
-  private mutating func glStep_193() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 263)
+  private mutating func glStep_263() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11651,7 +13211,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11661,8 +13221,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 194)
-  private mutating func glStep_194() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 264)
+  private mutating func glStep_264() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11677,7 +13237,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11687,8 +13247,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 195)
-  private mutating func glStep_195() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 265)
+  private mutating func glStep_265() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11703,7 +13263,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11713,8 +13273,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 196)
-  private mutating func glStep_196() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 266)
+  private mutating func glStep_266() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11729,7 +13289,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11739,8 +13299,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 197)
-  private mutating func glStep_197() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 267)
+  private mutating func glStep_267() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11755,7 +13315,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11765,8 +13325,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 198)
-  private mutating func glStep_198() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 268)
+  private mutating func glStep_268() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11781,7 +13341,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11791,8 +13351,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 199)
-  private mutating func glStep_199() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 269)
+  private mutating func glStep_269() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11807,7 +13367,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11817,8 +13377,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 200)
-  private mutating func glStep_200() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 270)
+  private mutating func glStep_270() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11833,7 +13393,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11843,8 +13403,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 201)
-  private mutating func glStep_201() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 271)
+  private mutating func glStep_271() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11859,7 +13419,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11869,8 +13429,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 202)
-  private mutating func glStep_202() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 272)
+  private mutating func glStep_272() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11885,7 +13445,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        result.flags = (result.flags & ~(0xFF << 10)) | (1 << 10)
+        result.flags = (result.flags & ~(31 << 9)) | (1 << 9)
         scratchCount = base
         depth -= 1
         return result
@@ -11895,8 +13455,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// substitution-index (production 203)
-  private mutating func glStep_203() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// substitution-index (production 273)
+  private mutating func glStep_273() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11909,8 +13469,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         let index = try integerValue(scratch[base + 0])
-        guard index >= 0 && index < tableCount else { throw _Demangler.DemangleError.badSubstitution(position: position) }
-        result = table[index]
+        guard index >= 0 && index < tableCount - tableBase else { throw _Demangler.DemangleError.badSubstitution(position: position) }
+        result = table[tableBase + index]
         scratchCount = base
         depth -= 1
         return result
@@ -11920,8 +13480,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// tuple-element (production 204)
-  private mutating func glStep_204() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// tuple-element (production 274)
+  private mutating func glStep_274() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11958,8 +13518,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 205)
-  private mutating func glStep_205() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 275)
+  private mutating func glStep_275() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -11975,6 +13535,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -11984,8 +13546,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 206)
-  private mutating func glStep_206() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 276)
+  private mutating func glStep_276() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12009,9 +13571,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           let made = try need(context.builder.typeAlias(parent: try glValue(o1), name: try glDeclName(o2)))
           result.text = try addValue(made)
           releaseScratch()
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -12022,8 +13584,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 207)
-  private mutating func glStep_207() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 277)
+  private mutating func glStep_277() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12051,8 +13613,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 208)
-  private mutating func glStep_208() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 278)
+  private mutating func glStep_278() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12080,8 +13642,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 209)
-  private mutating func glStep_209() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 279)
+  private mutating func glStep_279() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12109,8 +13671,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 210)
-  private mutating func glStep_210() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 280)
+  private mutating func glStep_280() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12138,8 +13700,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 211)
-  private mutating func glStep_211() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 281)
+  private mutating func glStep_281() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12167,8 +13729,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 212)
-  private mutating func glStep_212() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 282)
+  private mutating func glStep_282() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12196,8 +13758,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 213)
-  private mutating func glStep_213() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 283)
+  private mutating func glStep_283() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12220,8 +13782,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 214)
-  private mutating func glStep_214() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 284)
+  private mutating func glStep_284() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12239,8 +13801,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12250,8 +13812,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 215)
-  private mutating func glStep_215() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 285)
+  private mutating func glStep_285() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12279,8 +13841,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 216)
-  private mutating func glStep_216() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 286)
+  private mutating func glStep_286() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12309,8 +13871,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 217)
-  private mutating func glStep_217() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 287)
+  private mutating func glStep_287() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12338,8 +13900,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 218)
-  private mutating func glStep_218() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 288)
+  private mutating func glStep_288() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12362,6 +13924,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -12385,8 +13948,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 219)
-  private mutating func glStep_219() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 289)
+  private mutating func glStep_289() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12415,8 +13978,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 220)
-  private mutating func glStep_220() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 290)
+  private mutating func glStep_290() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12439,6 +14002,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -12459,8 +14023,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 221)
-  private mutating func glStep_221() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 291)
+  private mutating func glStep_291() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12485,8 +14049,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 222)
-  private mutating func glStep_222() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 292)
+  private mutating func glStep_292() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12496,9 +14060,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("XB") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 1
       case 1:
-        if glStarts_type_78() {
+        if glStarts_type_41() {
           stack[top].place = 2
-          try glPushFrame(try glChoose_type_78())
+          try glPushFrame(try glChoose_type_41())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -12517,6 +14081,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -12526,9 +14091,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 5
       case 5:
-        if glStarts_type_82() {
+        if glStarts_type_45() {
           stack[top].place = 6
-          try glPushFrame(try glChoose_type_82())
+          try glPushFrame(try glChoose_type_45())
           return nil
         }
         try collect(_Demangler.Entry.absent)
@@ -12545,8 +14110,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 223)
-  private mutating func glStep_223() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 293)
+  private mutating func glStep_293() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12574,8 +14139,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 224)
-  private mutating func glStep_224() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 294)
+  private mutating func glStep_294() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12603,8 +14168,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 225)
-  private mutating func glStep_225() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 295)
+  private mutating func glStep_295() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12632,8 +14197,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 226)
-  private mutating func glStep_226() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 296)
+  private mutating func glStep_296() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12661,8 +14226,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 227)
-  private mutating func glStep_227() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 297)
+  private mutating func glStep_297() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12678,6 +14243,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12687,8 +14254,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 228)
-  private mutating func glStep_228() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 298)
+  private mutating func glStep_298() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12709,8 +14276,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 229)
-  private mutating func glStep_229() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 299)
+  private mutating func glStep_299() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12735,8 +14302,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 230)
-  private mutating func glStep_230() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 300)
+  private mutating func glStep_300() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12752,6 +14319,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12761,8 +14330,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 231)
-  private mutating func glStep_231() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 301)
+  private mutating func glStep_301() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12778,6 +14347,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12787,8 +14358,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 232)
-  private mutating func glStep_232() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 302)
+  private mutating func glStep_302() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12811,8 +14382,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 233)
-  private mutating func glStep_233() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 303)
+  private mutating func glStep_303() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12828,6 +14399,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12837,8 +14410,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 234)
-  private mutating func glStep_234() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 304)
+  private mutating func glStep_304() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12854,6 +14427,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       case 2:
         var result = _Demangler.Entry(kind: glValue, text: 0)
           throw _Demangler.DemangleError.unsupported(position: position)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12863,8 +14438,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 235)
-  private mutating func glStep_235() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 305)
+  private mutating func glStep_305() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12892,8 +14467,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 236)
-  private mutating func glStep_236() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 306)
+  private mutating func glStep_306() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12918,8 +14493,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 237)
-  private mutating func glStep_237() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 307)
+  private mutating func glStep_307() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12938,8 +14513,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result = o1
           result.flags = 0
         }
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -12949,8 +14524,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 238)
-  private mutating func glStep_238() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 308)
+  private mutating func glStep_308() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -12973,6 +14548,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -12996,8 +14572,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 239)
-  private mutating func glStep_239() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 309)
+  private mutating func glStep_309() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13020,6 +14596,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -13040,8 +14617,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 240)
-  private mutating func glStep_240() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 310)
+  private mutating func glStep_310() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13070,8 +14647,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type (production 241)
-  private mutating func glStep_241() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type (production 311)
+  private mutating func glStep_311() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13086,8 +14663,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         let o1 = scratch[base + 0]
           result = o1
           result.flags = 0
-        result.flags = (result.flags & ~261120) | (scratch[base + 0].flags & 261120)
-        result.flags |= scratch[base + 0].flags & 1023
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
         scratchCount = base
         depth -= 1
         return result
@@ -13097,8 +14674,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type-declaration (production 242)
-  private mutating func glStep_242() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type-declaration (production 312)
+  private mutating func glStep_312() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13123,9 +14700,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13136,8 +14713,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type-declaration (production 243)
-  private mutating func glStep_243() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type-declaration (production 313)
+  private mutating func glStep_313() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13162,9 +14739,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           result.text = try addValue(made)
           releaseScratch()
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13175,8 +14752,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type-declaration (production 244)
-  private mutating func glStep_244() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type-declaration (production 314)
+  private mutating func glStep_314() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13202,9 +14779,9 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
           releaseScratch()
         result.flags |= 8
         result.flags |= 4
-        let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-        guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-        result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+        guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+        result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         try appendSubstitution(result)
         scratchCount = base
         depth -= 1
@@ -13215,8 +14792,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type-list (production 245)
-  private mutating func glStep_245() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type-list (production 315)
+  private mutating func glStep_315() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13239,8 +14816,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// type-list (production 246)
-  private mutating func glStep_246() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type-list (production 316)
+  private mutating func glStep_316() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13261,6 +14838,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -13285,8 +14863,30 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// variable-entity (production 247)
-  private mutating func glStep_247() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// unmangled-suffix (production 317)
+  private mutating func glStep_317() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard let token = try glToken_UNMANGLED_SUFFIX() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        try collect(token)
+        state = 1
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// variable-entity (production 318)
+  private mutating func glStep_318() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13301,19 +14901,19 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 2:
         stack[top].place = 3
-        try glPushFrame(try glChoose_function_name())
+        try glPushFrame(try glChoose_variable_name())
         return nil
       case 3:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        if !(scratch[base + 1].flags & 512 != 0) {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 1
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if !(scratch[base + 1].flags & 192 != 0) {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 1
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
-        if scratch[base + 1].flags & 512 != 0 {
-          let counted = Int((scratch[base + 0].flags >> 10) & 0xFF) + 2
-          guard counted <= 255 else { throw _Demangler.DemangleError.stackFull(position: position) }
-          result.flags = (result.flags & ~(0xFF << 10)) | (_Demangler.EntryFlags(counted) << 10)
+        if scratch[base + 1].flags & 192 != 0 {
+          let counted = Int((scratch[base + 0].flags >> 9) & 31) + 2
+          guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
+          result.flags = (result.flags & ~(31 << 9)) | (_Demangler.EntryFlags(counted) << 9)
         }
         scratchCount = base
         depth -= 1
@@ -13324,8 +14924,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name (production 248)
-  private mutating func glStep_248() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// variable-name (production 319)
+  private mutating func glStep_319() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13333,8 +14933,322 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
       switch state {
       case 0:
         stack[top].place = 1
-        try glPushFrame(try glChoose_wrapped_name_87())
+        try glPushFrame(try glChoose_special_name())
         return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// variable-name (production 320)
+  private mutating func glStep_320() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_wrapped_name())
+        return nil
+      case 1:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags = (result.flags & ~15872) | (scratch[base + 0].flags & 15872)
+        result.flags |= scratch[base + 0].flags & 511
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// variable-name (production 321)
+  private mutating func glStep_321() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        stack[top].place = 1
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 2:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 64
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 322)
+  private mutating func glStep_322() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 323)
+  private mutating func glStep_323() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 324)
+  private mutating func glStep_324() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 325)
+  private mutating func glStep_325() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("m") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 326)
+  private mutating func glStep_326() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("w") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 327)
+  private mutating func glStep_327() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("W") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 328)
+  private mutating func glStep_328() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 329)
+  private mutating func glStep_329() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("M") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
+      case 1:
+        stack[top].place = 2
+        try glPushFrame(try glChoose_decl_name())
+        return nil
+      case 2:
+        stack[top].place = 3
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 3:
+        var result = _Demangler.Entry(kind: glValue, text: 0)
+        result.flags |= 192
+        scratchCount = base
+        depth -= 1
+        return result
+      default:
+        throw _Demangler.DemangleError.unsupported(position: position)
+      }
+    }
+  }
+
+  /// wrapped-name (production 330)
+  private mutating func glStep_330() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    let top = depth - 1
+    var state = Int(stack[top].place)
+    let base = Int(stack[top].prefix)
+    while true {
+      switch state {
+      case 0:
+        guard consume("a") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
         stack[top].place = 2
         try glPushFrame(try glChoose_addressor_kind())
@@ -13349,7 +15263,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         return nil
       case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 512
+        result.flags |= 192
         scratchCount = base
         depth -= 1
         return result
@@ -13359,28 +15273,31 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// wrapped-name (production 249)
-  private mutating func glStep_249() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// wrapped-name (production 331)
+  private mutating func glStep_331() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
     while true {
       switch state {
       case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_wrapped_name_88())
-        return nil
+        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
+        state = 1
       case 1:
         stack[top].place = 2
-        try glPushFrame(try glChoose_decl_name())
+        try glPushFrame(try glChoose_addressor_kind())
         return nil
       case 2:
         stack[top].place = 3
-        try glPushFrame(try glChoose_type())
+        try glPushFrame(try glChoose_decl_name())
         return nil
       case 3:
+        stack[top].place = 4
+        try glPushFrame(try glChoose_type())
+        return nil
+      case 4:
         var result = _Demangler.Entry(kind: glValue, text: 0)
-        result.flags |= 512
+        result.flags |= 192
         scratchCount = base
         depth -= 1
         return result
@@ -13390,8 +15307,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// box-field#3 (production 250)
-  private mutating func glStep_250() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// box-field#3 (production 332)
+  private mutating func glStep_332() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13411,8 +15328,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// box-field#3 (production 251)
-  private mutating func glStep_251() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// box-field#3 (production 333)
+  private mutating func glStep_333() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13432,299 +15349,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// builtin-type#4 (production 252)
-  private mutating func glStep_252() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        guard let token = try glToken_NATURAL_ZERO() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 2
-      case 2:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 3
-      case 3:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// builtin-type#4 (production 253)
-  private mutating func glStep_253() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("f") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        guard let token = try glToken_NATURAL_ZERO() else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        try collect(token)
-        state = 2
-      case 2:
-        guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 3
-      case 3:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// builtin-type#4 (production 254)
-  private mutating func glStep_254() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("p") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// dependent-member-name#6 (production 255)
-  private mutating func glStep_255() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("P") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_protocol_name())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#9 (production 256)
-  private mutating func glStep_256() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#11 (production 257)
-  private mutating func glStep_257() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#13 (production 258)
-  private mutating func glStep_258() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#15 (production 259)
-  private mutating func glStep_259() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#17 (production 260)
-  private mutating func glStep_260() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-signature-param#19 (production 261)
-  private mutating func glStep_261() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-type#21 (production 262)
-  private mutating func glStep_262() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-type#23 (production 263)
-  private mutating func glStep_263() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("y") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-type#25 (production 264)
-  private mutating func glStep_264() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("Z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// function-type#27 (production 265)
-  private mutating func glStep_265() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// function-type#9 (production 334)
+  private mutating func glStep_334() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13748,8 +15374,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// function-type#29 (production 266)
-  private mutating func glStep_266() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// function-type#11 (production 335)
+  private mutating func glStep_335() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -13773,506 +15399,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// generic-signature#33 (production 267)
-  private mutating func glStep_267() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("R") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].listStart = scratchCount
-        state = 2
-      case 2:
-        if glStarts_generic_requirement() {
-          stack[top].place = 2
-          try glPushFrame(try glChoose_generic_requirement())
-          return nil
-        }
-        let loopBase = stack[top].listStart
-        let loopCount = scratchCount - loopBase
-        var list = _Demangler.Entry(kind: glList, text: 0)
-        list.listStart = itemsCount
-        list.listCount = loopCount
-        var k = 0
-        while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
-        scratchCount = loopBase
-        try collect(list)
-        state = 3
-      case 3:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#36 (production 268)
-  private mutating func glStep_268() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("C") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_impl_c_convention())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#38 (production 269)
-  private mutating func glStep_269() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("h") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#40 (production 270)
-  private mutating func glStep_270() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("H") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#42 (production 271)
-  private mutating func glStep_271() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#42 (production 272)
-  private mutating func glStep_272() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-function-type#43 (production 273)
-  private mutating func glStep_273() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        stack[top].place = 1
-        try glPushFrame(try glChoose_impl_function_type_42())
-        return nil
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_generic_signature())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 274)
-  private mutating func glStep_274() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 275)
-  private mutating func glStep_275() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 276)
-  private mutating func glStep_276() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("e") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 277)
-  private mutating func glStep_277() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 278)
-  private mutating func glStep_278() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-parameter#47 (production 279)
-  private mutating func glStep_279() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#48 (production 280)
-  private mutating func glStep_280() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("z") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#50 (production 281)
-  private mutating func glStep_281() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("a") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#50 (production 282)
-  private mutating func glStep_282() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("d") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#50 (production 283)
-  private mutating func glStep_283() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("D") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#50 (production 284)
-  private mutating func glStep_284() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("i") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// impl-result#50 (production 285)
-  private mutating func glStep_285() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// legacy-global#51 (production 286)
-  private mutating func glStep_286() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("o") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// legacy-global#53 (production 287)
-  private mutating func glStep_287() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("__T") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_legacy_global())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// legacy-name#61 (production 288)
-  private mutating func glStep_288() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("_TTS") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_specialization())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// reabstract-signature#65 (production 289)
-  private mutating func glStep_289() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type#41 (production 336)
+  private mutating func glStep_336() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14296,159 +15424,8 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     }
   }
 
-  /// special-name#67 (production 290)
-  private mutating func glStep_290() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("U") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// special-name#67 (production 291)
-  private mutating func glStep_291() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("u") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// specialization#68 (production 292)
-  private mutating func glStep_292() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// specialization#68 (production 293)
-  private mutating func glStep_293() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// specialization#69 (production 294)
-  private mutating func glStep_294() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("q") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// specialization#72 (production 295)
-  private mutating func glStep_295() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("q") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// type#78 (production 296)
-  private mutating func glStep_296() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        stack[top].place = 2
-        try glPushFrame(try glChoose_generic_signature())
-        return nil
-      case 2:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// type#82 (production 297)
-  private mutating func glStep_297() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+  /// type#45 (production 337)
+  private mutating func glStep_337() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     let top = depth - 1
     var state = Int(stack[top].place)
     let base = Int(stack[top].prefix)
@@ -14468,6 +15445,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         var list = _Demangler.Entry(kind: glList, text: 0)
         list.listStart = itemsCount
         list.listCount = loopCount
+        if loopCount > 1 { list.flags |= 1 }
         var k = 0
         while k < loopCount { try appendItem(scratch[loopBase + k]); k += 1 }
         scratchCount = loopBase
@@ -14477,216 +15455,6 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
         guard consume("_") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
         state = 3
       case 3:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#87 (production 298)
-  private mutating func glStep_298() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("a") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#87 (production 299)
-  private mutating func glStep_299() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("l") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 300)
-  private mutating func glStep_300() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("g") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 301)
-  private mutating func glStep_301() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("G") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 302)
-  private mutating func glStep_302() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("s") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 303)
-  private mutating func glStep_303() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("m") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 304)
-  private mutating func glStep_304() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("w") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 305)
-  private mutating func glStep_305() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("W") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 306)
-  private mutating func glStep_306() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("r") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
-        var result = _Demangler.Entry(kind: glValue, text: 0)
-        scratchCount = base
-        depth -= 1
-        return result
-      default:
-        throw _Demangler.DemangleError.unsupported(position: position)
-      }
-    }
-  }
-
-  /// wrapped-name#88 (production 307)
-  private mutating func glStep_307() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    let top = depth - 1
-    var state = Int(stack[top].place)
-    let base = Int(stack[top].prefix)
-    while true {
-      switch state {
-      case 0:
-        guard consume("M") else { throw _Demangler.DemangleError.unknownOperator(position: position) }
-        state = 1
-      case 1:
         var result = _Demangler.Entry(kind: glValue, text: 0)
         scratchCount = base
         depth -= 1
@@ -15008,6 +15776,36 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Conte
     case 305: return try glStep_305()
     case 306: return try glStep_306()
     case 307: return try glStep_307()
+    case 308: return try glStep_308()
+    case 309: return try glStep_309()
+    case 310: return try glStep_310()
+    case 311: return try glStep_311()
+    case 312: return try glStep_312()
+    case 313: return try glStep_313()
+    case 314: return try glStep_314()
+    case 315: return try glStep_315()
+    case 316: return try glStep_316()
+    case 317: return try glStep_317()
+    case 318: return try glStep_318()
+    case 319: return try glStep_319()
+    case 320: return try glStep_320()
+    case 321: return try glStep_321()
+    case 322: return try glStep_322()
+    case 323: return try glStep_323()
+    case 324: return try glStep_324()
+    case 325: return try glStep_325()
+    case 326: return try glStep_326()
+    case 327: return try glStep_327()
+    case 328: return try glStep_328()
+    case 329: return try glStep_329()
+    case 330: return try glStep_330()
+    case 331: return try glStep_331()
+    case 332: return try glStep_332()
+    case 333: return try glStep_333()
+    case 334: return try glStep_334()
+    case 335: return try glStep_335()
+    case 336: return try glStep_336()
+    case 337: return try glStep_337()
     default: throw _Demangler.DemangleError.unsupported(position: position)
     }
   }

@@ -161,7 +161,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
   /// an index at the first depth.  The depth and index are kept in the entry's flags.
   mutating func readToken_GENERIC_PARAM_INDEX() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-    guard p < input.count else { return nil }
+    guard p < inputCount else { return nil }
     var depth = 0
     var index = 0
     switch input[p] {
@@ -197,7 +197,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
   /// or `r`, then a count for each depth (`z` for none), then `l`.  The counts are items of the entry.
   mutating func readToken_GENERIC_PARAM_COUNTS() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-    guard p < input.count else { return nil }
+    guard p < inputCount else { return nil }
     let start = itemsCount
     // Just `l`: one parameter at the first depth
     if input[p] == 0x6c {
@@ -207,7 +207,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
       guard input[p] == 0x72 else { return nil }
       p += 1
       while true {
-        guard p < input.count else { itemsCount = start; return nil }
+        guard p < inputCount else { itemsCount = start; return nil }
         if input[p] == 0x6c {
           p += 1
           break
@@ -250,7 +250,7 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
   /// Four bytes, in the byte order of the memory, that are a signed displacement from the
   /// position where they start.  The entry holds the position that this gives, in its flags.
   mutating func readToken_RELATIVE_OFFSET() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    guard position + 4 <= input.count else { return nil }
+    guard position + 4 <= inputCount else { return nil }
     var raw: UInt32 = 0
     var i = 0
     while i < 4 {

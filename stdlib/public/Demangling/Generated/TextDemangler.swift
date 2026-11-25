@@ -9275,11 +9275,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -9349,11 +9349,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -9563,11 +9563,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o3)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o3, i2)
           _ = e2_0
           let e2_1 = item(o2, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -9630,11 +9630,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -9752,11 +9752,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o3)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o3, i2)
           _ = e2_0
           let e2_1 = item(o2, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -9902,11 +9902,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2 = itemCount(o2)
           var i2 = 0
           while i2 < count2 {
-            if i2 > 0 { try append(", ") }
             let e2_0 = item(o2, i2)
             _ = e2_0
             let e2_1 = item(o1, i2)
             _ = e2_1
+            if i2 > 0 { try append(", ") }
             if !e2_1.isEmpty {
               try append(e2_1)
               try append(": ")
@@ -9931,11 +9931,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count3 = itemCount(o2)
           var i3 = 0
           while i3 < count3 {
-            if i3 > 0 { try append(", ") }
             let e3_0 = item(o2, i3)
             _ = e3_0
             let e3_1 = item(o1, i3)
             _ = e3_1
+            if i3 > 0 { try append(", ") }
             if !e3_1.isEmpty {
               try append(e3_1)
               try append(": ")
@@ -9963,11 +9963,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2001 = itemCount(o2)
           var i2001 = 0
           while i2001 < count2001 {
-            if i2001 > 0 { try append(", ") }
             let e2001_0 = item(o2, i2001)
             _ = e2001_0
             let e2001_1 = item(o1, i2001)
             _ = e2001_1
+            if i2001 > 0 { try append(", ") }
             if !e2001_1.isEmpty {
               try append(e2001_1)
               try append(": ")
@@ -9988,11 +9988,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2002 = itemCount(o2)
           var i2002 = 0
           while i2002 < count2002 {
-            if i2002 > 0 { try append(", ") }
             let e2002_0 = item(o2, i2002)
             _ = e2002_0
             let e2002_1 = item(o1, i2002)
             _ = e2002_1
+            if i2002 > 0 { try append(", ") }
             if !e2002_1.isEmpty {
               try append(e2002_1)
               try append(": ")
@@ -10072,11 +10072,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2 = itemCount(o2)
           var i2 = 0
           while i2 < count2 {
-            if i2 > 0 { try append(", ") }
             let e2_0 = item(o2, i2)
             _ = e2_0
             let e2_1 = item(o1, i2)
             _ = e2_1
+            if i2 > 0 { try append(", ") }
             if !e2_1.isEmpty {
               try append(e2_1)
               try append(": ")
@@ -10101,11 +10101,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count3 = itemCount(o2)
           var i3 = 0
           while i3 < count3 {
-            if i3 > 0 { try append(", ") }
             let e3_0 = item(o2, i3)
             _ = e3_0
             let e3_1 = item(o1, i3)
             _ = e3_1
+            if i3 > 0 { try append(", ") }
             if !e3_1.isEmpty {
               try append(e3_1)
               try append(": ")
@@ -10133,11 +10133,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2001 = itemCount(o2)
           var i2001 = 0
           while i2001 < count2001 {
-            if i2001 > 0 { try append(", ") }
             let e2001_0 = item(o2, i2001)
             _ = e2001_0
             let e2001_1 = item(o1, i2001)
             _ = e2001_1
+            if i2001 > 0 { try append(", ") }
             if !e2001_1.isEmpty {
               try append(e2001_1)
               try append(": ")
@@ -10158,11 +10158,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2002 = itemCount(o2)
           var i2002 = 0
           while i2002 < count2002 {
-            if i2002 > 0 { try append(", ") }
             let e2002_0 = item(o2, i2002)
             _ = e2002_0
             let e2002_1 = item(o1, i2002)
             _ = e2002_1
+            if i2002 > 0 { try append(", ") }
             if !e2002_1.isEmpty {
               try append(e2002_1)
               try append(": ")
@@ -10245,11 +10245,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2 = itemCount(o2)
           var i2 = 0
           while i2 < count2 {
-            if i2 > 0 { try append(", ") }
             let e2_0 = item(o2, i2)
             _ = e2_0
             let e2_1 = item(o1, i2)
             _ = e2_1
+            if i2 > 0 { try append(", ") }
             if !e2_1.isEmpty {
               try append(e2_1)
               try append(": ")
@@ -10278,11 +10278,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count3 = itemCount(o2)
           var i3 = 0
           while i3 < count3 {
-            if i3 > 0 { try append(", ") }
             let e3_0 = item(o2, i3)
             _ = e3_0
             let e3_1 = item(o1, i3)
             _ = e3_1
+            if i3 > 0 { try append(", ") }
             if !e3_1.isEmpty {
               try append(e3_1)
               try append(": ")
@@ -10314,11 +10314,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2001 = itemCount(o2)
           var i2001 = 0
           while i2001 < count2001 {
-            if i2001 > 0 { try append(", ") }
             let e2001_0 = item(o2, i2001)
             _ = e2001_0
             let e2001_1 = item(o1, i2001)
             _ = e2001_1
+            if i2001 > 0 { try append(", ") }
             if !e2001_1.isEmpty {
               try append(e2001_1)
               try append(": ")
@@ -10343,11 +10343,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2002 = itemCount(o2)
           var i2002 = 0
           while i2002 < count2002 {
-            if i2002 > 0 { try append(", ") }
             let e2002_0 = item(o2, i2002)
             _ = e2002_0
             let e2002_1 = item(o1, i2002)
             _ = e2002_1
+            if i2002 > 0 { try append(", ") }
             if !e2002_1.isEmpty {
               try append(e2002_1)
               try append(": ")
@@ -10439,11 +10439,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2 = itemCount(o2)
           var i2 = 0
           while i2 < count2 {
-            if i2 > 0 { try append(", ") }
             let e2_0 = item(o2, i2)
             _ = e2_0
             let e2_1 = item(o1, i2)
             _ = e2_1
+            if i2 > 0 { try append(", ") }
             if !e2_1.isEmpty {
               try append(e2_1)
               try append(": ")
@@ -10472,11 +10472,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count3 = itemCount(o2)
           var i3 = 0
           while i3 < count3 {
-            if i3 > 0 { try append(", ") }
             let e3_0 = item(o2, i3)
             _ = e3_0
             let e3_1 = item(o1, i3)
             _ = e3_1
+            if i3 > 0 { try append(", ") }
             if !e3_1.isEmpty {
               try append(e3_1)
               try append(": ")
@@ -10508,11 +10508,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2001 = itemCount(o2)
           var i2001 = 0
           while i2001 < count2001 {
-            if i2001 > 0 { try append(", ") }
             let e2001_0 = item(o2, i2001)
             _ = e2001_0
             let e2001_1 = item(o1, i2001)
             _ = e2001_1
+            if i2001 > 0 { try append(", ") }
             if !e2001_1.isEmpty {
               try append(e2001_1)
               try append(": ")
@@ -10537,11 +10537,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           let count2002 = itemCount(o2)
           var i2002 = 0
           while i2002 < count2002 {
-            if i2002 > 0 { try append(", ") }
             let e2002_0 = item(o2, i2002)
             _ = e2002_0
             let e2002_1 = item(o1, i2002)
             _ = e2002_1
+            if i2002 > 0 { try append(", ") }
             if !e2002_1.isEmpty {
               try append(e2002_1)
               try append(": ")
@@ -10826,11 +10826,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -10905,11 +10905,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o3)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o3, i2)
           _ = e2_0
           let e2_1 = item(o2, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -10995,11 +10995,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o3)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o3, i2)
           _ = e2_0
           let e2_1 = item(o2, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -11146,11 +11146,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -11230,11 +11230,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -11305,11 +11305,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -11389,11 +11389,11 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let count2 = itemCount(o2)
         var i2 = 0
         while i2 < count2 {
-          if i2 > 0 { try append(", ") }
           let e2_0 = item(o2, i2)
           _ = e2_0
           let e2_1 = item(o1, i2)
           _ = e2_1
+          if i2 > 0 { try append(", ") }
           if !e2_1.isEmpty {
             try append(e2_1)
             try append(": ")
@@ -16244,9 +16244,9 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       let count1 = itemCount(o1)
       var i1 = 0
       while i1 < count1 {
-        if i1 > 0 { try append(",") }
         let e1_0 = item(o1, i1)
         _ = e1_0
+        if i1 > 0 { try append(",") }
         try append(" ")
         if e1_0.prefix != 0 {
           try append(_Demangler.Entry(kind: .none, text: e1_0.prefix))
@@ -16279,9 +16279,9 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
       let count1 = itemCount(o1)
       var i1 = 0
       while i1 < count1 {
-        if i1 > 0 { try append(",") }
         let e1_0 = item(o1, i1)
         _ = e1_0
+        if i1 > 0 { try append(",") }
         try append(" ")
         if e1_0.prefix != 0 {
           try append(_Demangler.Entry(kind: .none, text: e1_0.prefix))

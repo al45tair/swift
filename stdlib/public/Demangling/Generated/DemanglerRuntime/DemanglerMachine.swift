@@ -80,6 +80,15 @@ extension _Demangler {
     /// compares with, and which is never equal to anything if it is empty
     let option_hiding_module: Span<UInt8>
     var position = 0
+    /// Where the input ends for what is being read, which is before the end of `input` while a name
+    /// that is inside another is read
+    var inputEnd = 0
+    /// The first entry of `table` that the name being read can use
+    var tableBase = 0
+    /// How many names are being read inside one another
+    var nestingLevel = 0
+    /// The number of bytes of the input that are read
+    @_transparent var inputCount: Int { return inputEnd }
     var stack: MutableSpan<Entry>
     var depth = 0
     var table: MutableSpan<Entry>
@@ -162,6 +171,7 @@ extension _Demangler {
       self.option_private_discriminators = options.privateDiscriminators
       self.option_hiding_module = hidingModule
       self.context = context
+      self.inputEnd = input.count
       self.nodes[0] = Node.empty
     }
 
@@ -204,7 +214,7 @@ extension _Demangler {
     @inline(__always)
     func matches(_ text: StaticString) -> Bool {
       let count = text.utf8CodeUnitCount
-      guard position + count <= input.count else { return false }
+      guard position + count <= inputCount else { return false }
       // The text is known where this is used, so the loop has few steps and is unrolled; there is
       // no call to anything
       let expected = unsafe text.utf8Start
@@ -384,7 +394,7 @@ extension _Demangler {
       // An operator starts like an identifier, and has `o` and a fixity after it,
       // which is rare enough that it is only looked for then
       let end = first + length
-      if end + 1 < input.count, input[end] == UInt8(ascii: "o"),
+      if end + 1 < inputCount, input[end] == UInt8(ascii: "o"),
          input[end + 1] == UInt8(ascii: "p") || input[end + 1] == UInt8(ascii: "P") || input[end + 1] == UInt8(ascii: "i") {
         var i = first
         while i < end, "acdeglmnopqrstxz".utf8.contains(input[i]) { i += 1 }
@@ -456,15 +466,15 @@ extension _Demangler {
     /// after the last letter.
     mutating func readToken_IDENTIFIER_WORDS() throws(DemangleError) -> Entry? {
       var p = position
-      guard p < input.count, input[p] == 0x30 else { return nil }
+      guard p < inputCount, input[p] == 0x30 else { return nil }
       p += 1
       // Two zeros is Punycode
-      guard p < input.count, input[p] != 0x30 else { return nil }
+      guard p < inputCount, input[p] != 0x30 else { return nil }
       let saved = save()
       let mark = beginText()
       var more = true
       repeat {
-        while more, p < input.count {
+        while more, p < inputCount {
           let c = input[p]
           let lower = c >= 0x61 && c <= 0x7a
           guard lower || (c >= 0x41 && c <= 0x5a) else { break }
@@ -474,19 +484,19 @@ extension _Demangler {
           guard hasWord(index) else { restore(saved); return nil }
           try append(Entry(kind: .none, text: try inputNode(Int(words[index * 2]), Int(words[index * 2 + 1]))))
         }
-        if p < input.count, input[p] == 0x30 {
+        if p < inputCount, input[p] == 0x30 {
           p += 1
           break
         }
         // The length, and the characters
-        guard p < input.count, input[p] >= 0x31 && input[p] <= 0x39 else { restore(saved); return nil }
+        guard p < inputCount, input[p] >= 0x31 && input[p] <= 0x39 else { restore(saved); return nil }
         var length = 0
-        while p < input.count, input[p] >= 0x30 && input[p] <= 0x39 {
+        while p < inputCount, input[p] >= 0x30 && input[p] <= 0x39 {
           length = length * 10 + Int(input[p] - 0x30)
           p += 1
-          if length > input.count { restore(saved); return nil }
+          if length > inputCount { restore(saved); return nil }
         }
-        guard p + length <= input.count else { restore(saved); return nil }
+        guard p + length <= inputCount else { restore(saved); return nil }
         try addChunk(p, p + length)
         try append(Entry(kind: .none, text: try inputNode(p, p + length)))
         p += length
@@ -511,16 +521,16 @@ extension _Demangler {
     /// An index in a name: `_` for 0, or a number and `_` for that number plus 1.
     /// Returns nil, and doesn't move, if there isn't one.
     func index(at p: Int) -> (value: Int, end: Int)? {
-      guard p < input.count else { return nil }
+      guard p < inputCount else { return nil }
       if input[p] == 0x5f { return (0, p + 1) }
       var q = p
       var number = 0
-      while q < input.count, input[q] >= 0x30 && input[q] <= 0x39 {
+      while q < inputCount, input[q] >= 0x30 && input[q] <= 0x39 {
         number = number * 10 + Int(input[q] - 0x30)
         q += 1
         if number > 1_000_000 { return nil }
       }
-      guard q > p, q < input.count, input[q] == 0x5f else { return nil }
+      guard q > p, q < inputCount, input[q] == 0x5f else { return nil }
       return (number + 1, q + 1)
     }
 
@@ -528,7 +538,7 @@ extension _Demangler {
     /// results are used, as the numbers of those that are: `{0, 2}`
     mutating func readToken_INDEX_SUBSET() throws(DemangleError) -> Entry? {
       var end = position
-      while end < input.count, input[end] == UInt8(ascii: "S") || input[end] == UInt8(ascii: "U") { end += 1 }
+      while end < inputCount, input[end] == UInt8(ascii: "S") || input[end] == UInt8(ascii: "U") { end += 1 }
       guard end > position else { return nil }
       guard byteCount + 2 + (end - position) * 8 <= bytes.count else { throw .tableFull(position: position) }
       let start = byteCount
@@ -567,12 +577,12 @@ extension _Demangler {
     mutating func readToken_CONFORMANCE_INDEX() throws(DemangleError) -> Entry? {
       var end = position
       var value = 0
-      while end < input.count, input[end] >= UInt8(ascii: "0"), input[end] <= UInt8(ascii: "9") {
+      while end < inputCount, input[end] >= UInt8(ascii: "0"), input[end] <= UInt8(ascii: "9") {
         // Exact up to 2^62, which is what a bigger number is
         value = value > ((1 << 62) - 9) / 10 ? 1 << 62 : value * 10 + Int(input[end] - UInt8(ascii: "0"))
         end += 1
       }
-      guard end > position, end < input.count, input[end] == UInt8(ascii: "_") else { return nil }
+      guard end > position, end < inputCount, input[end] == UInt8(ascii: "_") else { return nil }
       var entry = Entry(kind: .none, text: 0)
       if value > 0 {
         guard byteCount + 22 <= bytes.count else { throw .tableFull(position: position) }
@@ -633,20 +643,20 @@ extension _Demangler {
     /// perhaps `g`, a return, and `_`.  The text is what comes before the `_`.
     mutating func readToken_BRIDGE_SPEC() throws(DemangleError) -> Entry? {
       var p = position
-      guard p < input.count else { return nil }
+      guard p < inputCount else { return nil }
       switch input[p] {
         case UInt8(ascii: "m"), UInt8(ascii: "a"), UInt8(ascii: "p"), UInt8(ascii: "o"): p += 1
         default: return nil
       }
       // Everything up to the `_` has to be made of the letters that can be in it
       let start = position
-      while p < input.count, input[p] != UInt8(ascii: "_") {
+      while p < inputCount, input[p] != UInt8(ascii: "_") {
         switch input[p] {
           case UInt8(ascii: "n"), UInt8(ascii: "b"), UInt8(ascii: "g"): p += 1
           default: return nil
         }
       }
-      guard p < input.count, p > start + 1 else { return nil }
+      guard p < inputCount, p > start + 1 else { return nil }
       let node = try inputNode(start, p)
       position = p + 1
       return Entry(kind: .none, text: node)
@@ -656,14 +666,14 @@ extension _Demangler {
     /// and a letter for the fixity.  The text is the operator, a space, and the fixity.
     mutating func readToken_OPERATOR() throws(DemangleError) -> Entry? {
       var p = position
-      guard p < input.count, input[p] >= 0x31 && input[p] <= 0x39 else { return nil }
+      guard p < inputCount, input[p] >= 0x31 && input[p] <= 0x39 else { return nil }
       var length = 0
-      while p < input.count, input[p] >= 0x30 && input[p] <= 0x39 {
+      while p < inputCount, input[p] >= 0x30 && input[p] <= 0x39 {
         length = length * 10 + Int(input[p] - 0x30)
         if length > 255 { return nil }
         p += 1
       }
-      guard p + length + 2 <= input.count, input[p + length] == UInt8(ascii: "o") else { return nil }
+      guard p + length + 2 <= inputCount, input[p + length] == UInt8(ascii: "o") else { return nil }
       let fixity = input[p + length + 1]
       let word: StaticString
       switch fixity {
@@ -728,14 +738,14 @@ extension _Demangler {
       while true {
         var count = 0
         var sawCount = false
-        while position < input.count, input[position] >= 0x30 && input[position] <= 0x39 {
+        while position < inputCount, input[position] >= 0x30 && input[position] <= 0x39 {
           count = count * 10 + Int(input[position] - 0x30)
           sawCount = true
           position += 1
           if count > 2048 { restore(saved); return false }
         }
         if !sawCount { count = 1 }
-        guard position < input.count else { restore(saved); throw .truncated(position: position) }
+        guard position < inputCount else { restore(saved); throw .truncated(position: position) }
         let byte = input[position]
         position += 1
         let last: Bool

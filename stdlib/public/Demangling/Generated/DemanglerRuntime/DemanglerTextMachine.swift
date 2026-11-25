@@ -73,6 +73,27 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     return nodeStarts(entry.text, with: other, offset: &offset) && offset == other.count
   }
 
+  /// Adds a number, in decimal, to the text that is being made.
+  mutating func appendLoopIndex(_ value: Int) throws(_Demangler.DemangleError) {
+    var digits = InlineArray<20, UInt8>(repeating: 0)
+    var count = 0
+    var rest = value
+    repeat {
+      digits[count] = UInt8(0x30 + rest % 10)
+      count += 1
+      rest /= 10
+    } while rest > 0 && count < 20
+    let start = byteCount
+    guard byteCount + count <= bytes.count else { throw .tableFull(position: position) }
+    var i = count - 1
+    while i >= 0 {
+      bytes[byteCount] = digits[i]
+      byteCount += 1
+      i -= 1
+    }
+    try append(_Demangler.Entry(kind: .none, text: try generatedNode(from: start)))
+  }
+
   /// The items of an entry, with some text between them
   mutating func appendItems(_ entry: _Demangler.Entry, separator: StaticString) throws(_Demangler.DemangleError) {
     let count = itemCount(entry)
@@ -366,7 +387,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
   /// for a depth and an index.  `s`, for the `Self` of an existential, isn't read.
   mutating func readToken_GENERIC_PARAM_INDEX() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-    guard p < input.count else { return nil }
+    guard p < inputCount else { return nil }
     var depth = 0
     var index = 0
     switch input[p] {

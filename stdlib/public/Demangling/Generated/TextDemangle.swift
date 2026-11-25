@@ -141,11 +141,18 @@ private func attempt(
     hidingModule: options.hidingModule.utf8.span,
     context: _Demangler.TextContext()
   )
-  let result = try machine.run()
+  let result: _Demangler.Entry
+  if isLegacyName(name) {
+    result = try machine.readLegacyTextName()
+    // A name that is only a module has no text in simplified names, and isn't a name that is read
+    if result.isEmpty { throw .unsupported(position: 0) }
+  } else {
+    result = try machine.run()
+  }
   return unsafe try machine.writeResult(result, into: buffer, truncating: truncating)
 }
 
-/// Whether a name starts as a mangled name does: with `$s`, `$S`, `$e`, `_T0` or
+/// Whether a name starts as a mangled name does: with `$s`, `$S`, `$e`, `_T` or
 /// `@__swiftmacro_`, or is the async main entry point
 @available(SwiftStdlib 6.4, *)
 private func hasManglingPrefix(_ name: Span<UInt8>) -> Bool {
@@ -160,8 +167,15 @@ private func hasManglingPrefix(_ name: Span<UInt8>) -> Bool {
     }
     return true
   }
-  return starts("$s") || starts("$S") || starts("$e") || starts("_T0")
+  return starts("$s") || starts("$S") || starts("$e") || starts("_T")
     || starts("@__swiftmacro_") || starts("async_Main")
+}
+
+/// Whether a name is in the legacy mangling, which Swift 3 and before wrote: `_T` and not `_T0`
+@available(SwiftStdlib 6.4, *)
+private func isLegacyName(_ name: Span<UInt8>) -> Bool {
+  guard name.count >= 2, name[0] == UInt8(ascii: "_"), name[1] == UInt8(ascii: "T") else { return false }
+  return name.count == 2 || name[2] != UInt8(ascii: "0")
 }
 @available(SwiftStdlib 6.4, *)
 extension _Demangler {

@@ -5,7 +5,7 @@
 @available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine {
   /// The character that a letter of an operator stands for
-  private func operatorCharacter(_ letter: UInt8) -> UInt8 {
+  func operatorCharacter(_ letter: UInt8) -> UInt8 {
     switch letter {
       case UInt8(ascii: "a"): return UInt8(ascii: "&")
       case UInt8(ascii: "c"): return UInt8(ascii: "@")
@@ -62,23 +62,23 @@ extension _Demangler.Machine {
   /// Returns nil if what is there isn't well formed; throws if the node or byte space is full.
   private mutating func readPunycode(isOperator: Bool) throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position
-    guard p + 2 < input.count, input[p] == 0x30, input[p + 1] == 0x30 else { return nil }
+    guard p + 2 < inputCount, input[p] == 0x30, input[p + 1] == 0x30 else { return nil }
     p += 2
     var length = 0
     var digits = 0
-    while p < input.count, input[p] >= 0x30 && input[p] <= 0x39 {
+    while p < inputCount, input[p] >= 0x30 && input[p] <= 0x39 {
       length = length * 10 + Int(input[p] - 0x30)
       digits += 1
       p += 1
       if length > 4096 { return nil }
     }
     guard digits > 0, length > 0 else { return nil }
-    if p < input.count, input[p] == UInt8(ascii: "_") { p += 1 }
-    guard p + length <= input.count else { return nil }
+    if p < inputCount, input[p] == UInt8(ascii: "_") { p += 1 }
+    guard p + length <= inputCount else { return nil }
     let end = p + length
     var fixity: StaticString = ""
     if isOperator {
-      guard end + 1 < input.count, input[end] == UInt8(ascii: "o") else { return nil }
+      guard end + 1 < inputCount, input[end] == UInt8(ascii: "o") else { return nil }
       switch input[end + 1] {
         case UInt8(ascii: "p"): fixity = " prefix"
         case UInt8(ascii: "P"): fixity = " postfix"
@@ -87,9 +87,29 @@ extension _Demangler.Machine {
       }
     }
 
+    let start = byteCount
+    guard try decodePunycode(from: p, to: end, isOperator: isOperator) else { return nil }
+    position = end
+    if isOperator {
+      position = end + 2
+      var i = 0
+      let count = fixity.utf8CodeUnitCount
+      guard byteCount + count <= bytes.count else { byteCount = start; throw .tableFull(position: position) }
+      while i < count {
+        bytes[byteCount] = unsafe fixity.utf8Start[i]
+        byteCount += 1
+        i += 1
+      }
+    }
+    return _Demangler.Entry(kind: .none, text: try generatedNode(from: start))
+  }
+
+  /// Decodes the Punycode in `input[p..<end]` as UTF-8 at the end of `bytes`, with the letters of an
+  /// operator mapped to what they stand for.  Returns false, with `bytes` as it was, if it isn't well formed.
+  mutating func decodePunycode(from p: Int, to end: Int, isOperator: Bool) throws(_Demangler.DemangleError) -> Bool {
     // The code points are kept in `kids`, after what is used of it
     let capacity = kids.count - kidCount
-    guard length <= capacity else { throw .nodesFull(position: position) }
+    guard end - p <= capacity else { throw .nodesFull(position: position) }
     let points = kidCount
     var count = 0
 
@@ -103,7 +123,7 @@ extension _Demangler.Machine {
     var q = p
     if delimiter >= 0 {
       while q < delimiter {
-        guard input[q] < 0x80 else { return nil }
+        guard input[q] < 0x80 else { return false }
         kids[points + count] = Int32(input[q])
         count += 1
         q += 1
@@ -119,21 +139,21 @@ extension _Demangler.Machine {
       var weight = 1
       var k = 36
       while true {
-        guard q < end, let digit = punycodeDigit(input[q]) else { return nil }
+        guard q < end, let digit = punycodeDigit(input[q]) else { return false }
         q += 1
         index += digit * weight
         let threshold = k <= bias ? 1 : (k >= bias + 26 ? 26 : k - bias)
         if digit < threshold { break }
         weight *= 36 - threshold
         k += 36
-        if weight > 1 << 40 { return nil }
+        if weight > 1 << 40 { return false }
       }
       count += 1
       guard count <= capacity else { throw .nodesFull(position: position) }
       bias = adapt(index - old, count, first: old == 0)
       n += index / count
       index %= count
-      if n > 0x10ffff { return nil }
+      if n > 0x10ffff { return false }
       // Insert the code point at `index`
       var j = count - 1
       while j > index {
@@ -174,18 +194,7 @@ extension _Demangler.Machine {
       }
       c += 1
     }
-    position = end
-    if isOperator {
-      position = end + 2
-      var i = 0
-      let count = fixity.utf8CodeUnitCount
-      guard byteCount + count <= bytes.count else { byteCount = start; throw .tableFull(position: position) }
-      while i < count {
-        bytes[byteCount] = unsafe fixity.utf8Start[i]
-        byteCount += 1
-        i += 1
-      }
-    }
-    return _Demangler.Entry(kind: .none, text: try generatedNode(from: start))
+    return true
   }
+
 }
