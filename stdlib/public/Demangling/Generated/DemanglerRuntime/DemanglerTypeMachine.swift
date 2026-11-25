@@ -247,6 +247,17 @@ extension _Demangler.Machine where Context: _Demangler.TypeMachineContext {
     return entry
   }
 
+  /// A byte that marks an absolute symbolic reference and an address, which is as many bytes as a pointer
+  /// has in the memory that the name is read from, and not as many as one has here.
+  mutating func readToken_ABSOLUTE_SYMBOLIC_REFERENCE() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
+    guard position < inputCount, input[position] >= 0x18, input[position] <= 0x1f else { return nil }
+    let end = position + 1 + context.memory.pointerSize
+    guard end <= inputCount else { return nil }
+    let entry = _Demangler.Entry(kind: .none, text: try inputNode(position, end))
+    position = end
+    return entry
+  }
+
   /// Four bytes, in the byte order of the memory, that are a signed displacement from the
   /// position where they start.  The entry holds the position that this gives, in its flags.
   mutating func readToken_RELATIVE_OFFSET() throws(_Demangler.DemangleError) -> _Demangler.Entry? {

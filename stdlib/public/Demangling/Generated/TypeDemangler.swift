@@ -3,18 +3,6 @@
 
 @available(SwiftStdlib 6.4, *)
 extension _Demangler.Machine where Context: _Demangler.TypeMachineContext, Context.Builder: _Demangler.TypeBuilder {
-  /// `ABSOLUTE-SYMBOLIC-REFERENCE`, read from its regular expression
-  mutating func readToken_ABSOLUTE_SYMBOLIC_REFERENCE() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
-    var p = position
-    guard p < input.count, (input[p] >= 0x18 && input[p] <= 0x1f) else { return nil }
-    p += 1
-    guard 8 <= input.count - p else { return nil }
-    p += 8
-    let entry = _Demangler.Entry(kind: .none, text: try inputNode(position, p))
-    position = p
-    return entry
-  }
-
   /// `INDEX`, read from its regular expression
   mutating func readToken_INDEX() throws(_Demangler.DemangleError) -> _Demangler.Entry? {
     var p = position

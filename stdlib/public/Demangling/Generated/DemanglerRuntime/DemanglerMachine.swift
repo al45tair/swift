@@ -578,8 +578,9 @@ extension _Demangler {
       var end = position
       var value = 0
       while end < inputCount, input[end] >= UInt8(ascii: "0"), input[end] <= UInt8(ascii: "9") {
-        // Exact up to 2^62, which is what a bigger number is
-        value = value > ((1 << 62) - 9) / 10 ? 1 << 62 : value * 10 + Int(input[end] - UInt8(ascii: "0"))
+        // Exact up to half of what an `Int` can be (2^62 for 64 bits), which is what a bigger number is
+        let limit = Int.max / 2 + 1
+        value = value > (limit - 9) / 10 ? limit : value * 10 + Int(input[end] - UInt8(ascii: "0"))
         end += 1
       }
       guard end > position, end < inputCount, input[end] == UInt8(ascii: "_") else { return nil }
@@ -816,7 +817,7 @@ extension _Demangler {
     /// A number that is a count, which a name can't have more of than its length: it is no more than 2^40, whatever it is.
     func integerCount(_ entry: Entry) -> Int {
       let (value, _) = integerDigits(entry)
-      return Int(min(value, 1 << 40))
+      return Int(min(value, UInt64(Int.max), 1 << 40))
     }
   }
 }
