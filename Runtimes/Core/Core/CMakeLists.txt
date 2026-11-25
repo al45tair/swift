@@ -298,7 +298,7 @@ endif()
 # linked into this one, below, so that they can have an LLVM inlining threshold that would make
 # the rest of the standard library a lot bigger.
 if(SwiftCore_ENABLE_GENERATED_DEMANGLER)
-  file(GLOB_RECURSE generated_demangler_sources
+  file(GLOB_RECURSE generated_demangler_sources CONFIGURE_DEPENDS
     "${SwiftCore_SWIFTC_SOURCE_DIR}/stdlib/public/Demangling/Generated/*.swift")
   list(SORT generated_demangler_sources)
   # What the C++ runtime calls to use it

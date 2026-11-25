@@ -8,6 +8,7 @@ them again with `Scripts/regenerate-for-swift.sh <swift-checkout>` in demangle-g
 | | |
 | --- | --- |
 | `Generated/` | The text demangler and the runtime that it needs, all internal, in the enumeration `_Demangler` |
+| `GeneratedLegacyClassName.swift` | `_swift_generatedLegacyTypeName`, which writes the name that the Objective-C runtime has of a generic class (the mangling of Swift 3 and before) |
 | `GeneratedDemanglerEntryPoint.swift` | `_swift_generatedDemangleSymbol`, the one function that `stdlib/public/runtime/Demangle.cpp` calls |
 | `stdlib/public/runtime/Demangle.cpp` | `demangleSymbolForRuntime`, `swift_demangle` and `_swift_runtime_demangle` use it if the option is on |
 
@@ -41,8 +42,17 @@ which makes the demangler 11–17% faster and would make the rest of the standar
 `Runtimes/Core/Core/CMakeLists.txt` it is a `STATIC` library with the care that is described in the
 demangle-gen documentation, "Using the demangler in the Swift runtime".
 
+## The legacy mangling
+
+The same demangler reads the symbols of Swift 3 and before (`_T` and not `_T0`), and the generated writer writes the names of generic
+classes for Objective-C. Both are made from `LegacyMangling.md` in demangle-gen. The C++ code is still there for what the generated
+code declines, and `SWIFT_DEBUG_GENERATED_LEGACY_CLASS_NAME` (0, 1 or 2) says which is used, as the other `SWIFT_DEBUG_GENERATED_*`
+variables do. The guide to adding to a mangling is `Mangling/ChangingTheMangling.md` in demangle-gen.
+
 ## Working on it
 
+- The generated files are found with `file(GLOB_RECURSE … CONFIGURE_DEPENDS)`, so a new file is noticed by the next build. Plans for a
+  list that doesn't need a glob are in demangle-gen, `Plans/InTheSwiftRepository.md`.
 - `Runtimes/Core` has copies of the runtime's C++ sources, which `cmake -P Runtimes/Resync.cmake` makes. After
   changing `Demangle.cpp` do that, or the build uses the old file and crashes calling the entry point.
 - The lit tests use the universal `lib/swift/macosx/libswiftCore.dylib`. Build `swiftCore-macosx` and

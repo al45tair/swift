@@ -332,7 +332,7 @@ if(SWIFT_STDLIB_USE_GENERATED_DEMANGLER)
     message(FATAL_ERROR "SWIFT_STDLIB_USE_GENERATED_DEMANGLER needs the dynamic standard library, "
                         "and no bootstrapping of the compiler")
   endif()
-  file(GLOB_RECURSE generated_demangler_sources
+  file(GLOB_RECURSE generated_demangler_sources CONFIGURE_DEPENDS
     "${SWIFT_SOURCE_DIR}/stdlib/public/Demangling/Generated/*.swift")
   list(SORT generated_demangler_sources)
   # What the C++ runtime calls to use it
