@@ -113,7 +113,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
 
   /// The text of a node, with the arguments for the last `levels` levels of its
   /// path put after the names, where `groups` is how many groups there are
-  private mutating func appendPath(
+  mutating func appendPath(
     _ id: Int32, levels: Int, groups: Int, from first: Int, to last: Int, depth: Int = 0
   ) throws(_Demangler.DemangleError) {
     // A type nested more deeply than this is an error, and not more of the C stack

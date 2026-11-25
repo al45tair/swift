@@ -603,13 +603,33 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
     let levelCount = itemCount(levels)
     var total = 0
     var level = 0
+    var outer = false
     while level < levelCount {
       let n = itemCount(item(levels, level))
       total += n
-      if n > 0 && level < levelCount - 1 { throw _Demangler.DemangleError.unsupported(position: position) }
+      if n > 0 && level < levelCount - 1 { outer = true }
       level += 1
     }
     guard total > 0 else { return base }
+    if outer {
+      // Each level has its arguments after its name, which the text of the type is taken apart for
+      let first = itemsCount
+      var l = 0
+      while l < levelCount {
+        if l > 0 { try appendItem(_Demangler.Entry(kind: .label, text: 0)) }
+        let list = item(levels, l)
+        var i = 0
+        while i < itemCount(list) { try appendItem(item(list, i)); i += 1 }
+        l += 1
+      }
+      let last = itemsCount
+      let textMark = beginText()
+      try appendPath(base.text, levels: levelCount, groups: levelCount, from: first, to: last)
+      var joined = _Demangler.Entry(kind: glValue, text: try endText(textMark))
+      itemsCount = first
+      joined.flags = base.flags
+      return joined
+    }
     let arguments = item(levels, levelCount - 1)
     let mark = beginText()
     func join(_ separator: StaticString, _ machine: inout Self) throws(_Demangler.DemangleError) {
@@ -8470,15 +8490,15 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         var result = _Demangler.Entry(kind: .legacy_functionEntity, text: try endText(textMark))
         result.flags |= o2.flags & 8388608
         result.flags |= o1.flags & 8388608
-        if scratch[base + 1].flags & 524288 != 0 {
+        if scratch[base + 1].flags & 1572864 == 524288 {
           result.flags = (result.flags & ~(31 << 27)) | (0 << 27)
         }
-        if scratch[base + 1].flags & 1048576 != 0 {
+        if scratch[base + 1].flags & 1572864 == 1048576 {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 1
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
         }
-        if scratch[base + 1].flags & 1572864 != 0 {
+        if scratch[base + 1].flags & 1572864 == 1572864 {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 2
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
@@ -8599,7 +8619,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388608
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 524288
+        result.flags = result.flags & ~1572864 | 524288
         scratchCount = base
         depth -= 1
         return result
@@ -10699,12 +10719,12 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388608
         result.flags |= o2.flags & 8388608
         result.flags |= o1.flags & 8388608
-        if !(scratch[base + 1].flags & 1572864 != 0) {
+        if !(scratch[base + 1].flags & 1572864 == 1572864) {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 1
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
         }
-        if scratch[base + 1].flags & 1572864 != 0 {
+        if scratch[base + 1].flags & 1572864 == 1572864 {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 2
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
@@ -10795,7 +10815,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         }
         var result = _Demangler.Entry(kind: .legacy_initializerName, text: try endText(textMark))
         result.flags |= 2097152
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -10820,7 +10840,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         try append("variable initialization expression")
         var result = _Demangler.Entry(kind: .legacy_initializerName, text: try endText(textMark))
         result.flags |= 2097152
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14180,7 +14200,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let textMark = beginText()
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
         result.flags |= 384
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14209,7 +14229,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
           try append("__isolated_deallocating_deinit")
           result.prefix = try endText(prefixMark)
         }
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14233,7 +14253,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let textMark = beginText()
         try append("deinit")
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14257,7 +14277,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let textMark = beginText()
         try append("__ivar_initializer")
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14281,7 +14301,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         let textMark = beginText()
         try append("__ivar_destroyer")
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14328,7 +14348,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         }
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
         result.flags |= 8388864
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14375,7 +14395,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         }
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
         result.flags |= 8388736
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14433,7 +14453,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         }
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
         result.flags |= 8390656
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -14491,7 +14511,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         }
         var result = _Demangler.Entry(kind: .legacy_specialName, text: try endText(textMark))
         result.flags |= 8390656
-        result.flags |= 1048576
+        result.flags = result.flags & ~1572864 | 1048576
         scratchCount = base
         depth -= 1
         return result
@@ -15340,12 +15360,12 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         var result = _Demangler.Entry(kind: .legacy_subscriptEntity, text: try endText(textMark))
         result.flags |= o2.flags & 8388608
         result.flags |= o1.flags & 8388608
-        if !(scratch[base + 1].flags & 1572864 != 0) {
+        if !(scratch[base + 1].flags & 1572864 == 1572864) {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 1
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
         }
-        if scratch[base + 1].flags & 1572864 != 0 {
+        if scratch[base + 1].flags & 1572864 == 1572864 {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 2
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
@@ -15462,7 +15482,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388608
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 524288
+        result.flags = result.flags & ~1572864 | 524288
         scratchCount = base
         depth -= 1
         return result
@@ -18306,12 +18326,12 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         var result = _Demangler.Entry(kind: .legacy_variableEntity, text: try endText(textMark))
         result.flags |= o2.flags & 8388608
         result.flags |= o1.flags & 8388608
-        if !(scratch[base + 1].flags & 1572864 != 0) {
+        if !(scratch[base + 1].flags & 1572864 == 1572864) {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 1
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
         }
-        if scratch[base + 1].flags & 1572864 != 0 {
+        if scratch[base + 1].flags & 1572864 == 1572864 {
           let counted = Int((scratch[base + 0].flags >> 27) & 31) + 2
           guard counted <= 31 else { throw _Demangler.DemangleError.stackFull(position: position) }
           result.flags = (result.flags & ~(31 << 27)) | (_Demangler.EntryFlags(counted) << 27)
@@ -18415,7 +18435,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388608
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 524288
+        result.flags = result.flags & ~1572864 | 524288
         scratchCount = base
         depth -= 1
         return result
@@ -18465,7 +18485,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18515,7 +18535,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18565,7 +18585,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18615,7 +18635,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18665,7 +18685,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18715,7 +18735,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18765,7 +18785,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18815,7 +18835,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o1.flags & 2048
         result.flags |= o1.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18878,7 +18898,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o2.flags & 2048
         result.flags |= o2.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
@@ -18941,7 +18961,7 @@ extension _Demangler.Machine where Context == _Demangler.TextContext {
         result.flags |= 8388609
         result.flags |= o2.flags & 2048
         result.flags |= o2.flags & 65536
-        result.flags |= 1572864
+        result.flags = result.flags & ~1572864 | 1572864
         scratchCount = base
         depth -= 1
         return result
